@@ -6,16 +6,33 @@ import (
 	"maps"
 	"os"
 	"path"
+	"strings"
 )
 
 // Expects Conf to be loaded first
 func InitAndValidateChecksConfig() (err error) {
 	// Validate
+	switch Conf.Checks.SchedulingMergeStrategy {
+	case "":
+		Conf.Checks.SchedulingMergeStrategy = SchedulingMergeStrategyNever
+	case SchedulingMergeStrategyNever, SchedulingMergeStrategyTeam, SchedulingMergeStrategyAlways:
+	default:
+		return fmt.Errorf("invalid scheduling_merge_strategy %q", Conf.Checks.SchedulingMergeStrategy)
+	}
 
 	// Ensure that for any given group it has at least one check and or at least one subgroup
 	// Map merging is shallow
 	var dive func(group *GroupConfig, data map[string]any) (errs []error)
 	dive = func(group *GroupConfig, data map[string]any) (errs []error) {
+		if group == nil {
+			errs = append(errs, errors.New("group configuration cannot be null"))
+			return
+		}
+
+		if group.ID == "" || strings.Contains(group.ID, "/") {
+			errs = append(errs, errors.New("group ID must be non-empty and cannot contain '/'"))
+		}
+
 		if group.Data == nil {
 			group.Data = make(map[string]any)
 		}
@@ -33,6 +50,10 @@ func InitAndValidateChecksConfig() (err error) {
 		}
 
 		for subgroupID, subgroup := range group.Groups {
+			if subgroup == nil {
+				errs = append(errs, errors.New("group "+group.ID+" has a null subgroup "+subgroupID))
+				continue
+			}
 			subgroup.ID = subgroupID
 
 			if group.Schedule != nil && subgroup.Schedule == nil {
@@ -47,7 +68,14 @@ func InitAndValidateChecksConfig() (err error) {
 		}
 
 		for checkID, check := range group.Checks {
+			if check == nil {
+				errs = append(errs, errors.New("group "+group.ID+" has a null check "+checkID))
+				continue
+			}
 			check.ID = checkID
+			if check.ID == "" || strings.Contains(check.ID, "/") {
+				errs = append(errs, errors.New("check ID must be non-empty and cannot contain '/'"))
+			}
 			if check.TimeoutSeconds <= 0 {
 				errs = append(errs, errors.New("check "+check.ID+" has invalid timeout_seconds"))
 			}
@@ -76,7 +104,14 @@ func InitAndValidateChecksConfig() (err error) {
 	}
 
 	var allErrs []error
+	if len(Conf.Teams) == 0 {
+		allErrs = append(allErrs, errors.New("configuration has no teams"))
+	}
 	for groupID, group := range Conf.Checks.Groups {
+		if group == nil {
+			allErrs = append(allErrs, errors.New("group "+groupID+" has null configuration"))
+			continue
+		}
 		group.ID = groupID
 
 		if group.Data == nil {
@@ -84,6 +119,30 @@ func InitAndValidateChecksConfig() (err error) {
 		}
 
 		allErrs = append(allErrs, dive(group, nil)...)
+	}
+
+	for teamID, team := range Conf.Teams {
+		if team == nil {
+			allErrs = append(allErrs, errors.New("team "+teamID+" has null configuration"))
+			continue
+		}
+		team.ID = teamID
+		if team.ID == "" || strings.Contains(team.ID, "/") {
+			allErrs = append(allErrs, errors.New("team ID must be non-empty and cannot contain '/'"))
+		}
+		if len(team.Groups) == 0 {
+			allErrs = append(allErrs, errors.New("team "+team.ID+" has no groups"))
+		}
+		var selectedGroups map[string]bool = make(map[string]bool)
+		for _, groupID := range team.Groups {
+			if selectedGroups[groupID] {
+				allErrs = append(allErrs, errors.New("team "+team.ID+" selects group "+groupID+" more than once"))
+			}
+			selectedGroups[groupID] = true
+			if _, ok := Conf.Checks.Groups[groupID]; !ok {
+				allErrs = append(allErrs, errors.New("team "+team.ID+" references unknown group "+groupID))
+			}
+		}
 	}
 
 	if len(allErrs) > 0 {

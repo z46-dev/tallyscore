@@ -15,8 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/z46-dev/golog"
+	"github.com/gofiber/fiber/v3/log"
 	"github.com/z46-dev/tallyscore/engine/config"
+	"github.com/z46-dev/tallyscore/engine/db"
 )
 
 type checkResult struct {
@@ -29,45 +30,70 @@ type checkResult struct {
 var pythonRunner string
 
 // runChecks runs all checks in a scheduled group tree concurrently and waits for their individual timeouts.
-func runChecks(ctx context.Context, log *golog.Logger, unit runUnit) {
-	log.Infof("Running group %s (%s) with %d checks\n", unit.group.ID, unit.group.Name, len(unit.checks))
-
+func runChecks(ctx context.Context, unit runUnit) {
 	var wg sync.WaitGroup
 	for _, check := range unit.checks {
 		wg.Go(func() {
 			var (
-				started time.Time = time.Now()
 				result  checkResult
+				details []byte
+				score   float64
 				err     error
 			)
 
 			if result, err = runCheck(ctx, check); err != nil {
-				log.Errorf("Check %s (%s) error after %s: %v\n", check.ID, check.Name, time.Since(started).Round(time.Millisecond), err)
-				return
+				result.State = "error"
+				result.Message = err.Error()
 			}
 
-			var message string = result.Message
-			if message == "" {
-				message = "(no message)"
+			if details, err = json.Marshal(result.Details); err != nil {
+				result.State = "error"
+				result.Message = "Could not serialize check details: " + err.Error()
+				details = []byte("null")
 			}
 
-			switch result.State {
-			case "pass":
-				log.Infof("Check %s (%s): %s - %s\n", check.ID, check.Name, result.State, message)
-			case "error":
-				log.Errorf("Check %s (%s): %s - %s\n", check.ID, check.Name, result.State, message)
-			default:
-				log.Warningf("Check %s (%s): %s - %s\n", check.ID, check.Name, result.State, message)
+			score = scoreForResult(check.config.Scoring, result.State)
+			if err = db.RecordCheckResult(db.CheckResult{
+				TeamID:    check.teamID,
+				CheckID:   check.id,
+				Timestamp: time.Now().UTC(),
+				Result:    result.State,
+				Message:   result.Message,
+				Details:   string(details),
+				Score:     score,
+			}); err != nil {
+				log.Errorf("Could not record check %s result: %v\n", check.id, err)
 			}
 		})
 	}
 
 	wg.Wait()
-	log.Infof("Group %s complete\n", unit.group.ID)
+}
+
+// scoreForResult returns the configured points for a check outcome.
+func scoreForResult(scoring *config.CheckScoringConfig, state string) (score float64) {
+	if scoring == nil {
+		return
+	}
+
+	switch state {
+	case "pass":
+		score = scoring.Pass
+	case "warn":
+		score = scoring.Warn
+	case "fail":
+		score = scoring.Fail
+	case "error":
+		score = scoring.Error
+	case "timeout":
+		score = scoring.Timeout
+	}
+
+	return
 }
 
 // runCheck starts one Python check process and kills it when its configured timeout expires.
-func runCheck(parent context.Context, check *config.CheckConfig) (result checkResult, err error) {
+func runCheck(parent context.Context, check scheduledCheck) (result checkResult, err error) {
 	var (
 		ctx          context.Context
 		cancel       context.CancelFunc
@@ -76,18 +102,18 @@ func runCheck(parent context.Context, check *config.CheckConfig) (result checkRe
 		cmd          *exec.Cmd
 	)
 
-	if data, err = json.Marshal(check.Data); err != nil {
+	if data, err = json.Marshal(check.data); err != nil {
 		return
 	}
 
-	ctx, cancel = context.WithTimeout(parent, time.Duration(check.TimeoutSeconds)*time.Second)
+	ctx, cancel = context.WithTimeout(parent, time.Duration(check.config.TimeoutSeconds)*time.Second)
 	defer cancel()
 
 	if python = "python3"; runtime.GOOS == "windows" {
 		python = "python"
 	}
 
-	path = filepath.Join(config.Conf.Checks.PythonScriptDirectory, check.PythonScriptFile)
+	path = filepath.Join(config.Conf.Checks.PythonScriptDirectory, check.config.PythonScriptFile)
 	cmd = exec.CommandContext(ctx, python, "-c", pythonRunner, path)
 	cmd.Stdin = bytes.NewReader(data)
 	cmd.Stderr = io.Discard

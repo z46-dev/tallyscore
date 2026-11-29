@@ -13,6 +13,10 @@ Scheduling of checks is done by one of two ways, and is applied to a group:
 
 Timeouts belong to a check but can influence how long a group may run for. A check returns a state, which is one of `pass`, `warn`, `fail`, `error`, or `timeout`.
 
-Checks are implemented as Python scripts with an entry point function of `def run(data: dict) -> CheckResult:`. The engine passes the check's effective inherited data and uses the `tallyscore` package to return a `CheckResult` object.
+Checks are implemented as Python scripts with an entry point function of `def run(data: dict) -> CheckResult:`. The engine passes effective inherited check data, overridden by team data, plus `data["team"]` and `data["check"]` namespaces. Use the `tallyscore` package to return a `CheckResult` object.
+
+Each check run is stored as an event under a team-scoped path ID such as `team1/all/cron/uptime`. The configured score for every result is added to that team's cumulative score, and older events remain available as history. `scheduling_merge_strategy` controls whether equal schedules run independently (`never`), synchronize within a team (`team`), or synchronize across teams (`always`); synchronized groups remain separate runs and the next window begins after all finish.
+
+The read-only API exposes `GET /api/v1/teams`, `/api/v1/teams/{teamID}`, `/api/v1/teams/{teamID}/groups`, `/api/v1/teams/{teamID}/checks`, `/api/v1/groups`, and `/api/v1/checks`. It returns check metadata and latest team results without exposing configured data maps, script paths, or event details.
 
 ## Dashboard

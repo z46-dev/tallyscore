@@ -84,7 +84,11 @@ func listen(args arguments, log *golog.Logger) {
 		log.Panicf("Failed to initialize database: %v", err)
 	}
 
-	if err = scheduler.Start(context.Background(), log); err != nil {
+	if err = db.SyncTeams(); err != nil {
+		log.Panicf("Failed to synchronize teams: %v", err)
+	}
+
+	if err = scheduler.Start(context.Background()); err != nil {
 		log.Panicf("Failed to start scheduler: %v", err)
 	}
 
