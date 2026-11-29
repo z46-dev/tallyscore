@@ -7,15 +7,24 @@ import (
 )
 
 type (
+	GroupScheduleKind string
+
 	ChecksConfig struct {
 		PythonScriptDirectory string                  `json:"python_script_directory"`
 		Groups                map[string]*GroupConfig `json:"groups"`
+	}
+
+	GroupScheduleConfig struct {
+		Kind           GroupScheduleKind `json:"kind"`
+		WindowSeconds  int               `json:"window_seconds"`
+		CronExpression string            `json:"cron_expression,omitempty"`
 	}
 
 	GroupConfig struct {
 		ID          string                  `json:"-"`
 		Name        string                  `json:"name"`
 		Description string                  `json:"description"`
+		Schedule    *GroupScheduleConfig    `json:"schedule,omitempty"`
 		Groups      map[string]*GroupConfig `json:"groups,omitempty"`
 		Checks      map[string]*CheckConfig `json:"checks,omitempty"`
 		Data        map[string]any          `json:"data,omitempty"`
@@ -42,6 +51,11 @@ type (
 		} `json:"database"`
 		Checks ChecksConfig `json:"checks"`
 	}
+)
+
+const (
+	GroupScheduleKindCron   GroupScheduleKind = "cron"
+	GroupScheduleKindWindow GroupScheduleKind = "window"
 )
 
 var Conf Config

@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
+
 	"github.com/alexflint/go-arg"
 	"github.com/z46-dev/golog"
 	"github.com/z46-dev/tallyscore/engine/app"
 	"github.com/z46-dev/tallyscore/engine/config"
 	"github.com/z46-dev/tallyscore/engine/db"
+	"github.com/z46-dev/tallyscore/engine/scheduler"
 )
 
 type (
@@ -79,6 +82,10 @@ func listen(args arguments, log *golog.Logger) {
 
 	if err = db.Init(); err != nil {
 		log.Panicf("Failed to initialize database: %v", err)
+	}
+
+	if err = scheduler.Start(context.Background(), log); err != nil {
+		log.Panicf("Failed to start scheduler: %v", err)
 	}
 
 	if err = app.Init(log); err != nil {

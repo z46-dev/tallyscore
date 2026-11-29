@@ -34,7 +34,16 @@ func InitAndValidateChecksConfig() (err error) {
 
 		for subgroupID, subgroup := range group.Groups {
 			subgroup.ID = subgroupID
+
+			if group.Schedule != nil && subgroup.Schedule == nil {
+				subgroup.Schedule = group.Schedule
+			}
+
 			errs = append(errs, dive(subgroup, group.Data)...)
+		}
+
+		if len(group.Checks) > 0 && group.Schedule == nil {
+			errs = append(errs, errors.New("group "+group.ID+" has checks but has no schedule and does not inherit a schedule"))
 		}
 
 		for checkID, check := range group.Checks {

@@ -39,3 +39,4 @@ scratch_work/
 config.json
 !engine/example/config.json
 *.db
+graphify-out/

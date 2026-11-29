@@ -13,6 +13,6 @@ Scheduling of checks is done by one of two ways, and is applied to a group:
 
 Timeouts belong to a check but can influence how long a group may run for. A check returns a state, which is one of `pass`, `warn`, `fail`, `error`, or `timeout`.
 
-Checks are implemented as python scripts with an entry point function of `def run() -> CheckResult:`. Use the `tallyscore` package to return a `CheckResult` object.
+Checks are implemented as Python scripts with an entry point function of `def run(data: dict) -> CheckResult:`. The engine passes the check's effective inherited data and uses the `tallyscore` package to return a `CheckResult` object.
 
 ## Dashboard

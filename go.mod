@@ -5,6 +5,7 @@ go 1.27.0
 require (
 	github.com/alexflint/go-arg v1.6.1
 	github.com/gofiber/fiber/v3 v3.7.0
+	github.com/robfig/cron/v3 v3.0.1
 	github.com/z46-dev/goconf v0.0.1
 	github.com/z46-dev/golog v0.0.0-20261028182751-f884b5e83d72
 	github.com/z46-dev/gosqlite v0.0.0-20261020191314-fa9a0437fecc
