@@ -32,3 +32,10 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+node_modules/
+dist/
+scratch_work/
+config.json
+!engine/example/config.json
+*.db
