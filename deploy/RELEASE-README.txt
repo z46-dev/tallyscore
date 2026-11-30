@@ -1,19 +1,19 @@
 Tallyscore release package
 ==========================
 
-frontend/build.zip
-  Static dashboard files. Extract the archive contents into your web server
-  document root (for example, /usr/share/nginx/html or /var/www/html).
+frontend/
+  Ready-to-serve dashboard files, including index.html, assets, and the
+  SPA fallback .htaccess. Point your web server document root here or copy
+  these files into its document root.
 
 frontend/nginx.conf
   Nginx server configuration for port 80, including SPA route fallback.
 
-frontend/apache.conf and frontend/apache.htaccess
-  Apache virtual host and SPA route fallback for port 80. Enable mod_rewrite.
+frontend/apache.conf
+  Apache virtual host for port 80. Enable mod_rewrite for the included .htaccess.
 
 frontend/netlify.toml
-  Netlify config for deploying this package: Netlify extracts build.zip into
-  a site directory, then publishes it with SPA route fallback.
+  Netlify config for publishing the included static site with SPA route fallback.
 
 engine/tallyscore-<os>-<arch>[.exe]
   Engine binary for each listed operating system and architecture. Run it with

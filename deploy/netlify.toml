@@ -1,6 +1,5 @@
 [build]
-command = "mkdir -p site && unzip -oq build.zip -d site"
-publish = "site"
+publish = "."
 
 [[redirects]]
 from = "/*"
