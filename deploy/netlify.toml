@@ -1,0 +1,8 @@
+[build]
+command = "mkdir -p site && unzip -oq build.zip -d site"
+publish = "site"
+
+[[redirects]]
+from = "/*"
+to = "/index.html"
+status = 200
