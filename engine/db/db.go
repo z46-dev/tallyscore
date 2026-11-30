@@ -1,6 +1,7 @@
 package db
 
 import (
+	"encoding/json"
 	"fmt"
 	"sync"
 
@@ -12,6 +13,8 @@ var (
 	Driver       *gosqlite.Driver
 	CheckResults *gosqlite.RegisteredStruct[CheckResult]
 	Teams        *gosqlite.RegisteredStruct[Team]
+	Injects      *gosqlite.RegisteredStruct[Inject]
+	TeamInjects  *gosqlite.RegisteredStruct[TeamInject]
 	opts         gosqlite.MigrationOptions = gosqlite.MigrationOptions{
 		AllowDestructive: false,
 	}
@@ -30,6 +33,121 @@ func Init() (err error) {
 
 	if Teams, err = registerAndMigrate[Team](opts); err != nil {
 		return
+	}
+
+	if Injects, err = registerAndMigrate[Inject](opts); err != nil {
+		return
+	}
+
+	if TeamInjects, err = registerAndMigrate[TeamInject](opts); err != nil {
+		return
+	}
+
+	return
+}
+
+// SyncInjects stores configured inject definitions and team assignments.
+func SyncInjects() (err error) {
+	var configuredAssignments map[string]bool = make(map[string]bool)
+	for injectID, injectConfig := range config.Conf.Injects {
+		if injectConfig == nil {
+			err = fmt.Errorf("inject %s has no configuration", injectID)
+			return
+		}
+
+		var (
+			kind string
+			data []byte
+		)
+
+		switch {
+		case injectConfig.Quiz != nil:
+			kind = "quiz"
+		case injectConfig.DocumentUpload != nil:
+			kind = "document_upload"
+		case injectConfig.ExternalGrading != nil:
+			kind = "external_grading"
+		}
+
+		if data, err = json.Marshal(injectConfig); err != nil {
+			return
+		}
+
+		var instructions []byte
+		if instructions, err = json.Marshal(injectConfig.Instructions); err != nil {
+			return
+		}
+
+		var (
+			row    *Inject
+			insert bool
+		)
+
+		if row, err = Injects.Select(injectID); err != nil {
+			return
+		}
+
+		if row == nil {
+			row = &Inject{ID: injectID}
+			insert = true
+		}
+
+		row.Name = injectConfig.Name
+		row.Description = injectConfig.Description
+		row.Kind = kind
+		row.Instructions = string(instructions)
+		row.Configuration = string(data)
+		if injectConfig.Availability != nil {
+			row.AvailabilityFrom = injectConfig.Availability.From
+			row.AvailabilityDue = injectConfig.Availability.Due
+		}
+
+		if insert {
+			if err = Injects.Insert(row); err != nil {
+				return
+			}
+		} else if err = Injects.Update(row); err != nil {
+			return
+		}
+	}
+
+	for teamID, teamConfig := range config.Conf.Teams {
+		if teamConfig == nil {
+			err = fmt.Errorf("team %s has no configuration", teamID)
+			return
+		}
+
+		for _, injectID := range teamConfig.Injects {
+			var assignmentID string = teamID + "/" + injectID
+			configuredAssignments[assignmentID] = true
+
+			var assignment *TeamInject
+			if assignment, err = TeamInjects.Select(assignmentID); err != nil {
+				return
+			}
+
+			if assignment != nil {
+				continue
+			}
+
+			assignment = &TeamInject{ID: assignmentID, TeamID: teamID, InjectID: injectID}
+			if err = TeamInjects.Insert(assignment); err != nil {
+				return
+			}
+		}
+	}
+
+	var assignments []*TeamInject
+	if assignments, err = TeamInjects.SelectAll(); err != nil {
+		return
+	}
+
+	for _, assignment := range assignments {
+		if !configuredAssignments[assignment.ID] {
+			if err = TeamInjects.Delete(assignment.ID); err != nil {
+				return
+			}
+		}
 	}
 
 	return

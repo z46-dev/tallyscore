@@ -20,4 +20,21 @@ type (
 		Description string  `gosqlite:"description"`
 		Score       float64 `gosqlite:"score"`
 	}
+
+	Inject struct {
+		ID               string `gosqlite:"id,primary,unique"`
+		Name             string `gosqlite:"name"`
+		Description      string `gosqlite:"description"`
+		Kind             string `gosqlite:"kind"`
+		Instructions     string `gosqlite:"instructions"`
+		AvailabilityFrom string `gosqlite:"availability_from"`
+		AvailabilityDue  string `gosqlite:"availability_due"`
+		Configuration    string `gosqlite:"configuration"`
+	}
+
+	TeamInject struct {
+		ID       string `gosqlite:"id,primary,unique"`
+		TeamID   string `gosqlite:"team_id"`
+		InjectID string `gosqlite:"inject_id"`
+	}
 )

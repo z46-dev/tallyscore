@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"time"
 )
 
 // Expects Conf to be loaded first
@@ -18,6 +19,10 @@ func InitAndValidateChecksConfig() (err error) {
 	case SchedulingMergeStrategyNever, SchedulingMergeStrategyTeam, SchedulingMergeStrategyAlways:
 	default:
 		return fmt.Errorf("invalid scheduling_merge_strategy %q", Conf.Checks.SchedulingMergeStrategy)
+	}
+
+	if err = validateCalendar(Conf.Checks.Calendar); err != nil {
+		return
 	}
 
 	// Ensure that for any given group it has at least one check and or at least one subgroup
@@ -54,8 +59,8 @@ func InitAndValidateChecksConfig() (err error) {
 				errs = append(errs, errors.New("group "+group.ID+" has a null subgroup "+subgroupID))
 				continue
 			}
-			subgroup.ID = subgroupID
 
+			subgroup.ID = subgroupID
 			if group.Schedule != nil && subgroup.Schedule == nil {
 				subgroup.Schedule = group.Schedule
 			}
@@ -72,10 +77,12 @@ func InitAndValidateChecksConfig() (err error) {
 				errs = append(errs, errors.New("group "+group.ID+" has a null check "+checkID))
 				continue
 			}
+
 			check.ID = checkID
 			if check.ID == "" || strings.Contains(check.ID, "/") {
 				errs = append(errs, errors.New("check ID must be non-empty and cannot contain '/'"))
 			}
+
 			if check.TimeoutSeconds <= 0 {
 				errs = append(errs, errors.New("check "+check.ID+" has invalid timeout_seconds"))
 			}
@@ -107,11 +114,13 @@ func InitAndValidateChecksConfig() (err error) {
 	if len(Conf.Teams) == 0 {
 		allErrs = append(allErrs, errors.New("configuration has no teams"))
 	}
+
 	for groupID, group := range Conf.Checks.Groups {
 		if group == nil {
 			allErrs = append(allErrs, errors.New("group "+groupID+" has null configuration"))
 			continue
 		}
+
 		group.ID = groupID
 
 		if group.Data == nil {
@@ -126,18 +135,34 @@ func InitAndValidateChecksConfig() (err error) {
 			allErrs = append(allErrs, errors.New("team "+teamID+" has null configuration"))
 			continue
 		}
+
 		team.ID = teamID
+		var selectedInjects map[string]bool = make(map[string]bool)
+		for _, injectID := range team.Injects {
+			if selectedInjects[injectID] {
+				allErrs = append(allErrs, errors.New("team "+team.ID+" selects inject "+injectID+" more than once"))
+			}
+
+			selectedInjects[injectID] = true
+			if _, ok := Conf.Injects[injectID]; !ok {
+				allErrs = append(allErrs, errors.New("team "+team.ID+" references unknown inject "+injectID))
+			}
+		}
+
 		if team.ID == "" || strings.Contains(team.ID, "/") {
 			allErrs = append(allErrs, errors.New("team ID must be non-empty and cannot contain '/'"))
 		}
+
 		if len(team.Groups) == 0 {
 			allErrs = append(allErrs, errors.New("team "+team.ID+" has no groups"))
 		}
+
 		var selectedGroups map[string]bool = make(map[string]bool)
 		for _, groupID := range team.Groups {
 			if selectedGroups[groupID] {
 				allErrs = append(allErrs, errors.New("team "+team.ID+" selects group "+groupID+" more than once"))
 			}
+
 			selectedGroups[groupID] = true
 			if _, ok := Conf.Checks.Groups[groupID]; !ok {
 				allErrs = append(allErrs, errors.New("team "+team.ID+" references unknown group "+groupID))
@@ -145,8 +170,98 @@ func InitAndValidateChecksConfig() (err error) {
 		}
 	}
 
+	for injectID, inject := range Conf.Injects {
+		if inject == nil {
+			allErrs = append(allErrs, errors.New("inject "+injectID+" has null configuration"))
+			continue
+		}
+
+		inject.ID = injectID
+		if injectID == "" || strings.Contains(injectID, "/") {
+			allErrs = append(allErrs, errors.New("inject ID must be non-empty and cannot contain '/'"))
+		}
+
+		if inject.Availability == nil {
+			allErrs = append(allErrs, errors.New("inject "+injectID+" has no availability"))
+		} else {
+			var from, due time.Time
+			if from, err = time.Parse(time.RFC3339Nano, inject.Availability.From); err != nil {
+				allErrs = append(allErrs, fmt.Errorf("inject %s has invalid availability.from: %w", injectID, err))
+			}
+
+			if due, err = time.Parse(time.RFC3339Nano, inject.Availability.Due); err != nil {
+				allErrs = append(allErrs, fmt.Errorf("inject %s has invalid availability.due: %w", injectID, err))
+			} else if !from.IsZero() && !due.After(from) {
+				allErrs = append(allErrs, errors.New("inject "+injectID+" availability.due must be after availability.from"))
+			}
+		}
+
+		var kinds int
+		if inject.Quiz != nil {
+			kinds++
+		}
+
+		if inject.DocumentUpload != nil {
+			kinds++
+		}
+
+		if inject.ExternalGrading != nil {
+			kinds++
+		}
+
+		if kinds != 1 {
+			allErrs = append(allErrs, errors.New("inject "+injectID+" must define exactly one inject type"))
+		}
+	}
+
 	if len(allErrs) > 0 {
 		err = fmt.Errorf("checks config validation failed with %d errors: %v", len(allErrs), errors.Join(allErrs...))
+	}
+
+	return
+}
+
+// validateCalendar parses and validates ordered global check enable/disable events.
+func validateCalendar(calendar []CalendarEventConfig) (err error) {
+	var (
+		active bool
+		last   time.Time
+	)
+
+	for index := range calendar {
+		event := &calendar[index]
+		switch event.Event {
+		case CalendarEventStart:
+			if active {
+				return fmt.Errorf("checks calendar event %d starts while checks are already enabled", index)
+			}
+
+			active = true
+		case CalendarEventEnd:
+			if !active {
+				return fmt.Errorf("checks calendar event %d ends while checks are disabled", index)
+			}
+
+			active = false
+		default:
+			return fmt.Errorf("checks calendar event %d has invalid event %q", index, event.Event)
+		}
+
+		if event.Datetime == "" {
+			if index != 0 || event.Event != CalendarEventStart {
+				return fmt.Errorf("checks calendar event %d may omit datetime only for the initial start event", index)
+			}
+
+			event.At = time.Time{}
+		} else if event.At, err = time.Parse(time.RFC3339Nano, event.Datetime); err != nil {
+			return fmt.Errorf("checks calendar event %d has invalid datetime: %w", index, err)
+		}
+
+		if index > 0 && !event.At.After(last) {
+			return fmt.Errorf("checks calendar event %d must be later than the previous event", index)
+		}
+
+		last = event.At
 	}
 
 	return

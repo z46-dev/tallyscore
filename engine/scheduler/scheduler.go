@@ -175,6 +175,10 @@ func scheduleKey(schedule *config.GroupScheduleConfig) (key string) {
 // runSchedule waits for each group's completion before starting the next merged schedule run.
 func runSchedule(ctx context.Context, batch scheduleBatch) {
 	for {
+		if !waitForCalendarStart(ctx) {
+			return
+		}
+
 		if batch.schedule.Kind == config.GroupScheduleKindWindow {
 			runBatch(ctx, batch)
 			select {
@@ -200,7 +204,55 @@ func runSchedule(ctx context.Context, batch scheduleBatch) {
 			return
 		}
 
-		runBatch(ctx, batch)
+		if calendarActiveAt(time.Now()) {
+			runBatch(ctx, batch)
+		}
+	}
+}
+
+// calendarActiveAt reports whether global check scheduling is enabled at the given time.
+func calendarActiveAt(now time.Time) (active bool) {
+	var calendar []config.CalendarEventConfig = config.Conf.Checks.Calendar
+	if len(calendar) == 0 {
+		return true
+	}
+
+	for _, event := range calendar {
+		if event.At.After(now) {
+			break
+		}
+
+		active = event.Event == config.CalendarEventStart
+	}
+
+	return
+}
+
+// waitForCalendarStart waits for the next enabled period, or returns false when none remains.
+func waitForCalendarStart(ctx context.Context) bool {
+	for {
+		var now time.Time = time.Now()
+		if calendarActiveAt(now) {
+			return true
+		}
+
+		var nextStart time.Time
+		for _, event := range config.Conf.Checks.Calendar {
+			if event.Event == config.CalendarEventStart && event.At.After(now) {
+				nextStart = event.At
+				break
+			}
+		}
+
+		if nextStart.IsZero() {
+			return false
+		}
+
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(time.Until(nextStart)):
+		}
 	}
 }
 

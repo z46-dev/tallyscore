@@ -24,6 +24,7 @@ type (
 
 	resetUserCommand struct {
 		Username string `arg:"positional,required" help:"Username of the user to reset"`
+		Password string `arg:"-p,--password" help:"New password for the user (will prompt if not provided)"`
 	}
 
 	listenCommand struct {
@@ -34,12 +35,34 @@ type (
 		Json bool `arg:"-j,--json" help:"Output users in JSON format"`
 	}
 
+	addUserToTeamCommand struct {
+		Username string `arg:"positional,required" help:"Username of the user to add to the team"`
+		Team     string `arg:"positional,required" help:"Name of the team to add the user to"`
+	}
+
+	removeUserFromTeamCommand struct {
+		Username string `arg:"positional,required" help:"Username of the user to remove from the team"`
+		Team     string `arg:"positional,required" help:"Name of the team to remove the user from"`
+	}
+
+	usersTeamCommand struct {
+		Add    *addUserToTeamCommand      `arg:"subcommand:add"`
+		Remove *removeUserFromTeamCommand `arg:"subcommand:remove"`
+	}
+
+	usersGraderCommand struct {
+		Username string `arg:"positional,required" help:"Username of the user to set as grader"`
+		Grader   bool   `arg:"-g,--grader" help:"Set the user as a grader (true) or not a grader (false)"`
+	}
+
 	usersCommand struct {
-		Add            *addUserCommand    `arg:"subcommand:add"`
-		Remove         *removeUserCommand `arg:"subcommand:remove"`
-		Reset          *resetUserCommand  `arg:"subcommand:reset"`
-		List           *listUsersCommand  `arg:"subcommand:list"`
-		NonInteractive bool               `arg:"-n,--non-interactive" help:"Do not prompt for confirmation or password input"`
+		Add            *addUserCommand     `arg:"subcommand:add"`
+		Remove         *removeUserCommand  `arg:"subcommand:remove"`
+		Reset          *resetUserCommand   `arg:"subcommand:reset"`
+		List           *listUsersCommand   `arg:"subcommand:list"`
+		Team           *usersTeamCommand   `arg:"subcommand:team"`
+		Grader         *usersGraderCommand `arg:"subcommand:grader"`
+		NonInteractive bool                `arg:"-n,--non-interactive" help:"Do not prompt for confirmation or password input"`
 	}
 
 	arguments struct {
@@ -86,6 +109,10 @@ func listen(args arguments, log *golog.Logger) {
 
 	if err = db.SyncTeams(); err != nil {
 		log.Panicf("Failed to synchronize teams: %v", err)
+	}
+
+	if err = db.SyncInjects(); err != nil {
+		log.Panicf("Failed to synchronize injects: %v", err)
 	}
 
 	if err = scheduler.Start(context.Background()); err != nil {
