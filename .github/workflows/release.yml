@@ -100,6 +100,9 @@ jobs:
           find "$release_root/engine" -type f ! -name '*.exe' -exec chmod 755 {} +
           cp deploy/nginx.conf deploy/apache.conf deploy/netlify.toml "$release_root/frontend/"
           cp deploy/RELEASE-README.txt "$release_root/README.md"
+          mkdir -p "$release_root/python/src/tallyscore"
+          cp python/pyproject.toml "$release_root/python/"
+          cp python/src/tallyscore/*.py "$release_root/python/src/tallyscore/"
           cd "$release_root"
           zip -qr "$GITHUB_WORKSPACE/tallyscore-release.zip" .
       - uses: actions/upload-artifact@v4

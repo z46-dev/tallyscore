@@ -20,5 +20,12 @@ engine/tallyscore-<os>-<arch>[.exe]
   the listen subcommand and provide your competition config, for example:
   tallyscore-linux-amd64 listen --config ./config.json
 
+python/
+  Installable Python SDK for authoring check scripts. Install it in the Python
+  environment used by the engine with:
+    python -m pip install ./python
+  Check scripts can then import helpers with:
+    from tallyscore import passed, fail, warn, error, timeout
+
 The engine expects its competition config and check scripts to be supplied
 separately. The dashboard connects to the engine URL entered on its first page.
