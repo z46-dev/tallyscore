@@ -93,6 +93,61 @@ func PublicView(inject *config.InjectConfig, teamID string) (view map[string]any
 	return
 }
 
+// GraderView returns an inject with quiz answer keys for authenticated graders.
+func GraderView(inject *config.InjectConfig, teamID string) (view map[string]any, err error) {
+	var encoded []byte
+	if encoded, err = json.Marshal(inject); err != nil {
+		return
+	}
+	if err = json.Unmarshal(encoded, &view); err != nil {
+		return
+	}
+	if instructions, ok := view["instructions"].(map[string]any); ok {
+		if file, _ := instructions["document_file"].(string); file != "" {
+			delete(instructions, "document_file")
+			instructions["document_url"] = fmt.Sprintf("/api/v1/teams/%s/injects/%s/instructions", teamID, inject.ID)
+		}
+	}
+	if quiz, ok := view["quiz"].(map[string]any); ok {
+		graderQuiz(quiz)
+	}
+	return
+}
+
+func graderQuiz(quiz map[string]any) {
+	var questions, ok = quiz["questions"].([]any)
+	if !ok {
+		return
+	}
+	for index, value := range questions {
+		if question, ok := value.(map[string]any); ok {
+			question["id"] = index
+			graderOptions(question, "multiple_choice", "choices")
+			graderOptions(question, "multiple_select", "choices")
+			graderOptions(question, "matching", "pairs")
+			graderOptions(question, "ordering", "items")
+		}
+	}
+	quiz["questions"] = questions
+}
+
+func graderOptions(question map[string]any, section, listKey string) {
+	var data, ok = question[section].(map[string]any)
+	if !ok {
+		return
+	}
+	var items []any
+	if items, ok = data[listKey].([]any); !ok {
+		return
+	}
+	for index, value := range items {
+		if item, ok := value.(map[string]any); ok {
+			item["id"] = index
+		}
+	}
+	data[listKey] = items
+}
+
 func cleanQuiz(quiz map[string]any) {
 	var questions, ok = quiz["questions"].([]any)
 	if !ok {

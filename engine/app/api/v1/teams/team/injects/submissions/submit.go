@@ -20,7 +20,6 @@ import (
 
 type submissionRequest struct {
 	Answers map[string]json.RawMessage `json:"answers"`
-	Text    string                     `json:"text"`
 }
 
 // Submit accepts a team response or document and runs automatic quiz grading when possible.
@@ -49,32 +48,57 @@ func Submit(ctx fiber.Ctx) (err error) {
 		err = fiber.NewError(fiber.StatusConflict, "inject is outside its submission window")
 		return
 	}
+	if inject.ExternalGrading != nil {
+		err = fiber.NewError(fiber.StatusBadRequest, "this inject does not accept submissions")
+		return
+	}
+
+	var assignment *db.TeamInject
+	if assignment, err = db.TeamInjects.Select(teamID + "/" + injectID); err != nil {
+		return fiber.ErrInternalServerError
+	} else if assignment == nil {
+		return fiber.ErrNotFound
+	}
+	if inject.Quiz != nil && inject.Quiz.TimeLimitSeconds > 0 {
+		if assignment.StartedAt.IsZero() {
+			err = fiber.NewError(fiber.StatusConflict, "open the quiz before submitting answers")
+			return
+		} else if time.Since(assignment.StartedAt) > time.Duration(inject.Quiz.TimeLimitSeconds)*time.Second {
+			err = fiber.NewError(fiber.StatusConflict, "quiz time limit has expired")
+			return
+		}
+	} else if assignment.AttemptNumber == 0 {
+		if assignment, err = db.StartInject(teamID, injectID); err != nil {
+			return fiber.ErrInternalServerError
+		}
+	}
+
+	var previous *db.InjectSubmission
+	if previous, err = db.InjectSubmissions.Select(teamID + "/" + injectID); err != nil {
+		return fiber.ErrInternalServerError
+	} else if previous != nil && !previous.SubmittedAt.IsZero() {
+		if !inject.AllowMultipleAttempts {
+			err = fiber.NewError(fiber.StatusConflict, "multiple attempts are not allowed")
+			return
+		} else if previous.AttemptNumber >= assignment.AttemptNumber {
+			err = fiber.NewError(fiber.StatusConflict, "start a new attempt before submitting again")
+			return
+		}
+	}
 
 	var submission db.InjectSubmission = db.InjectSubmission{
-		ID:          teamID + "/" + injectID,
-		TeamID:      teamID,
-		InjectID:    injectID,
-		SubmittedBy: user.Username,
-		SubmittedAt: time.Now().UTC(),
-		Response:    "{}",
+		ID:            teamID + "/" + injectID,
+		TeamID:        teamID,
+		InjectID:      injectID,
+		SubmittedBy:   user.Username,
+		SubmittedAt:   time.Now().UTC(),
+		Response:      "{}",
+		AttemptNumber: assignment.AttemptNumber,
 	}
 
 	var newFilePath string
 	switch {
 	case inject.Quiz != nil:
-		if inject.Quiz.TimeLimitSeconds > 0 {
-			var assignment *db.TeamInject
-			if assignment, err = db.TeamInjects.Select(submission.ID); err != nil {
-				return fiber.ErrInternalServerError
-			} else if assignment == nil || assignment.StartedAt.IsZero() {
-				err = fiber.NewError(fiber.StatusConflict, "open the quiz before submitting answers")
-				return
-			} else if time.Since(assignment.StartedAt) > time.Duration(inject.Quiz.TimeLimitSeconds)*time.Second {
-				err = fiber.NewError(fiber.StatusConflict, "quiz time limit has expired")
-				return
-			}
-		}
-
 		var request submissionRequest
 		if err = ctx.Bind().Body(&request); err != nil {
 			err = fiber.NewError(fiber.StatusBadRequest, "invalid quiz submission")
@@ -109,31 +133,35 @@ func Submit(ctx fiber.Ctx) (err error) {
 		if err = saveSubmissionFile(ctx, file, inject.DocumentUpload, &submission, &newFilePath); err != nil {
 			return
 		}
-	case inject.ExternalGrading != nil:
-		var request submissionRequest
-		if err = ctx.Bind().Body(&request); err != nil || strings.TrimSpace(request.Text) == "" {
-			err = fiber.NewError(fiber.StatusBadRequest, "text is required")
-			return
-		}
-
-		var encoded []byte
-		if encoded, err = json.Marshal(map[string]string{"text": request.Text}); err != nil {
-			return
-		}
-
-		submission.Response = string(encoded)
 	default:
 		err = fiber.ErrInternalServerError
 		return
 	}
 
-	var previous *db.InjectSubmission
-	if previous, err = db.InjectSubmissions.Select(submission.ID); err != nil {
-		if newFilePath != "" {
-			_ = os.Remove(newFilePath)
-		}
+	if previous != nil {
+		submission.Attempts = previous.Attempts
+		if !previous.SubmittedAt.IsZero() {
+			var attempts []db.InjectAttempt
+			if previous.Attempts != "" {
+				if err = json.Unmarshal([]byte(previous.Attempts), &attempts); err != nil {
+					if newFilePath != "" {
+						_ = os.Remove(newFilePath)
+					}
 
-		return fiber.ErrInternalServerError
+					return fiber.ErrInternalServerError
+				}
+			}
+			attempts = append(attempts, attemptFromSubmission(previous))
+			var encodedAttempts []byte
+			if encodedAttempts, err = json.Marshal(attempts); err != nil {
+				if newFilePath != "" {
+					_ = os.Remove(newFilePath)
+				}
+
+				return fiber.ErrInternalServerError
+			}
+			submission.Attempts = string(encodedAttempts)
+		}
 	}
 
 	if err = db.SaveInjectSubmission(&submission); err != nil {
@@ -144,7 +172,7 @@ func Submit(ctx fiber.Ctx) (err error) {
 		return fiber.ErrInternalServerError
 	}
 
-	if previous != nil && previous.FilePath != "" && previous.FilePath != newFilePath {
+	if previous != nil && previous.FilePath != "" && previous.FilePath != newFilePath && !inject.AllowMultipleAttempts {
 		_ = os.Remove(previous.FilePath)
 	}
 

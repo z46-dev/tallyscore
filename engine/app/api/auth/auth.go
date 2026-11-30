@@ -3,12 +3,15 @@ package auth
 import (
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	jwtware "github.com/gofiber/contrib/v3/jwt"
 	"github.com/gofiber/fiber/v3"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/z46-dev/tallyscore/engine/config"
 	"github.com/z46-dev/tallyscore/engine/db"
 )
 
@@ -34,8 +37,8 @@ type userView struct {
 
 // Init registers public login and prepares JWT validation for protected routes.
 func Init(router fiber.Router) (err error) {
-	var key []byte = make([]byte, 32)
-	if _, err = rand.Read(key); err != nil {
+	var key []byte
+	if key, err = loadSigningKey(config.Conf.Database.FilePath + ".jwt-secret"); err != nil {
 		return
 	}
 	jwtMiddleware = jwtware.New(jwtware.Config{
@@ -67,6 +70,52 @@ func Init(router fiber.Router) (err error) {
 	})
 	router.Post("/auth/login", login(key))
 	router.Get("/auth/me", Require, Me)
+	return
+}
+
+// loadSigningKey reuses the engine's persisted JWT key so valid sessions survive restarts.
+func loadSigningKey(path string) (key []byte, err error) {
+	if key, err = os.ReadFile(path); err == nil {
+		if len(key) != 32 {
+			err = fmt.Errorf("JWT signing key at %s must contain 32 bytes", path)
+		}
+
+		return
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return
+	}
+
+	key = make([]byte, 32)
+	if _, err = rand.Read(key); err != nil {
+		return
+	}
+
+	var file *os.File
+	if file, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600); err != nil {
+		if !errors.Is(err, os.ErrExist) {
+			return
+		}
+
+		if key, err = os.ReadFile(path); err == nil && len(key) != 32 {
+			err = fmt.Errorf("JWT signing key at %s must contain 32 bytes", path)
+		}
+
+		return
+	}
+
+	if _, err = file.Write(key); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return
+	} else if err = file.Sync(); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return
+	} else if err = file.Close(); err != nil {
+		_ = os.Remove(path)
+		return
+	}
+
 	return
 }
 

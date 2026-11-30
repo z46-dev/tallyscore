@@ -3,14 +3,14 @@ import FileViewer from "@file-viewer/react"
 import {
   ArrowDownToLine, ArrowLeft, Check, CheckCircle2,
   CircleAlert, Clock3, ChevronDown, GripVertical, LogOut,
-  Moon, MoreHorizontal, RefreshCw, Send, Sun,
+  Moon, MoreHorizontal, RefreshCw, Send, Sun, X,
 } from "lucide-react"
 import {
-  ApiClient, fetchCheckHistory, fetchChecks,
+  ApiClient, ApiError, fetchCheckHistory, fetchChecks,
   fetchInject, fetchInjects, fetchSubmission, fetchTeamChecks,
   fetchTeams, normalizeApiUrl,
 } from "./api"
-import type { Check as ScoreCheck, CheckEvent, Inject, Submission, Team, User } from "./api"
+import type { Check as ScoreCheck, CheckEvent, Inject, QuizQuestion as QuizQuestionType, Submission, Team, User } from "./api"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -144,8 +144,9 @@ function App() {
       const next = { ...session, user }
       localStorage.setItem(STORAGE.user, JSON.stringify(user))
       setSession(next)
-    }).catch(() => {
+    }).catch(reason => {
       if (canceled) return
+      if (!(reason instanceof ApiError) || reason.status !== 401) return
       localStorage.removeItem(STORAGE.token)
       localStorage.removeItem(STORAGE.user)
       setSession(null)
@@ -389,8 +390,8 @@ function ConnectScreen(props: { url: string; setUrl: (v: string) => void; userna
 
 function DashboardView({ teams, allTeams, checks, events, allTeamChecks, injectWork, activeTeam, grader, anonymous, loading, onScoreboard, onInject }: { teams: Team[]; allTeams: Team[]; checks: ScoreCheck[]; events: CheckEvent[]; allTeamChecks: Record<string, ScoreCheck[]>; injectWork: InjectWork[]; activeTeam: string; grader: boolean; anonymous: boolean; loading: boolean; onScoreboard: (focus: ScoreboardFocus) => void; onInject: (id: string, teamId: string) => void }) {
   const leaderboard = [...allTeams].sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-  const teamWork = injectWork.filter(item => item.teamId === activeTeam)
-  const needsGrading = injectWork.filter(item => item.submission.submitted && (!item.submission.graded || !item.submission.published))
+  const teamWork = injectWork.filter(item => item.teamId === activeTeam && !item.inject.external_grading)
+  const needsGrading = injectWork.filter(item => item.inject.external_grading ? !item.submission.graded || !item.submission.published : item.submission.submitted && (!item.submission.graded || !item.submission.published))
   const urgent = teamWork.filter(item => !item.submission.submitted && item.inject.available).sort((a, b) => (a.inject.availability?.due ? Date.parse(a.inject.availability.due) : Infinity) - (b.inject.availability?.due ? Date.parse(b.inject.availability.due) : Infinity)).slice(0, 3)
   const alerts = checks.filter(check => check.latest_result && !isGood(check.latest_result.state))
   return <div className="grid gap-4 lg:grid-cols-2">
@@ -440,10 +441,10 @@ function historyColumnLabel(date: Date | undefined) {
 }
 
 function InjectsView({ work, selectedId, selectedTeam, definition, submission, loading, error, onSelect, api, grader, theme, reload }: { work: InjectWork[]; selectedId: string; selectedTeam: string; definition: Inject | null; submission: Submission | null; loading: boolean; error: string; onSelect: (id: string, teamId: string) => void; api: ApiClient; grader: boolean; theme: "light" | "dark"; reload: () => void }) {
-  const items = grader ? work.filter(item => item.submission.submitted) : work
+  const items = grader ? work.filter(item => item.submission.submitted || item.inject.external_grading) : work
   return <div className="grid h-full min-h-0 overflow-hidden border lg:grid-cols-[320px_1fr]">
-    <aside className="min-h-0 overflow-y-auto border-b lg:border-b-0 lg:border-r"><div className="border-b px-4 py-3"><h1 className="font-semibold">{grader ? "To grade" : "Injects"}</h1><p className="text-xs text-muted-foreground">{grader ? "Submitted work across teams" : "Assignments for your team"}</p></div>
-      {loading && !items.length ? <div className="space-y-2 p-3"><Skeleton className="h-14"/><Skeleton className="h-14"/></div> : items.length ? items.map(item => <button key={`${item.teamId}-${item.inject.id}`} onClick={() => onSelect(item.inject.id,item.teamId)} className={`block w-full border-b px-4 py-3 text-left hover:bg-muted/50 ${selectedId === item.inject.id && selectedTeam === item.teamId ? "bg-muted" : ""}`}><div className="flex items-center justify-between gap-2"><span className="truncate font-medium">{item.inject.name}</span>{grader && <span className="text-xs text-muted-foreground">{item.teamId}</span>}</div><div className="mt-1 flex items-center justify-between text-xs text-muted-foreground"><span>{item.submission.submitted ? grader && !item.submission.graded ? "Needs grading" : grader && !item.submission.published ? "Ready to publish" : "Submitted" : item.inject.available ? "To do" : "Locked"}</span>{item.inject.availability?.due && <span>Due {new Date(item.inject.availability.due).toLocaleDateString()}</span>}</div></button>) : <p className="p-4 text-sm text-muted-foreground">{error || (grader ? "No submissions waiting." : "No injects assigned.")}</p>}
+    <aside className="min-h-0 overflow-y-auto border-b lg:border-b-0 lg:border-r"><div className="border-b px-4 py-3"><h1 className="font-semibold">{grader ? "To grade" : "Injects"}</h1><p className="text-xs text-muted-foreground">{grader ? "Submissions and external assignments across teams" : "Assignments for your team"}</p></div>
+      {loading && !items.length ? <div className="space-y-2 p-3"><Skeleton className="h-14"/><Skeleton className="h-14"/></div> : items.length ? items.map(item => <button key={`${item.teamId}-${item.inject.id}`} onClick={() => onSelect(item.inject.id,item.teamId)} className={`block w-full border-b px-4 py-3 text-left hover:bg-muted/50 ${selectedId === item.inject.id && selectedTeam === item.teamId ? "bg-muted" : ""}`}><div className="flex items-center justify-between gap-2"><span className="truncate font-medium">{item.inject.name}</span>{grader && <span className="text-xs text-muted-foreground">{item.teamId}</span>}</div><div className="mt-1 flex items-center justify-between text-xs text-muted-foreground"><span>{item.inject.external_grading ? item.submission.published ? "Grade published" : grader ? item.submission.graded ? "Ready to publish" : "Needs grading" : "Awaiting external grade" : item.submission.submitted ? grader && !item.submission.graded ? "Needs grading" : grader && !item.submission.published ? "Ready to publish" : "Submitted" : item.inject.available ? "To do" : "Locked"}</span>{item.inject.availability?.due && <span>Due {new Date(item.inject.availability.due).toLocaleDateString()}</span>}</div></button>) : <p className="p-4 text-sm text-muted-foreground">{error || (grader ? "No submissions waiting." : "No injects assigned.")}</p>}
     </aside>
     <section className="min-h-0 min-w-0 overflow-y-auto p-4 lg:p-6">{error && <Alert variant="destructive" className="mb-4"><CircleAlert/><AlertDescription>{error}</AlertDescription></Alert>}{definition ? <><div className="mb-4 text-sm text-muted-foreground">{grader ? `Team: ${selectedTeam}` : "Assignment"}</div><InjectDetail key={`${selectedTeam}-${definition.id}`} inject={definition} submission={submission} api={api} team={selectedTeam} grader={grader} theme={theme} reload={reload}/></> : <div className="grid h-full min-h-64 place-items-center text-sm text-muted-foreground">{loading ? "Loading assignments?" : "Select an inject"}</div>}</section>
   </div>
@@ -474,7 +475,7 @@ function DocumentAttachment({ api, path, filename, title, theme }: { api: ApiCli
     return () => { canceled = true; if (objectUrl) URL.revokeObjectURL(objectUrl) }
   }, [api, path, filename])
 
-  return <section className="overflow-hidden rounded-md border"><div className="flex items-center justify-between gap-3 border-b px-3 py-2"><h3 className="truncate text-sm font-medium">{document?.filename || title}</h3>{document && <Button size="sm" variant="outline" render={<a href={document.url} download={document.filename} />}><ArrowDownToLine data-icon="inline-start" />Download</Button>}</div>{loading ? <Skeleton className="h-96 w-full" /> : document ? <div className="h-[min(70vh,840px)] min-h-80"><FileViewer file={document.blob} filename={document.filename} type={document.type} options={{ autoRenderers: true, rendererMode: "replace", theme, styleIsolation: "shadow", toolbar: { position: "bottom-right", theme: false }, search: true, fit: "width" }} className="block h-full w-full" /></div> : <Alert variant="destructive" className="m-3"><CircleAlert /><AlertTitle>Document could not be previewed</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}</section>
+  return <section className="overflow-hidden rounded-md border"><div className="flex items-center justify-between gap-3 border-b px-3 py-2"><h3 className="truncate text-sm font-medium">{document?.filename || title}</h3>{document && <Button size="sm" variant="outline" nativeButton={false} render={<a href={document.url} download={document.filename} />}><ArrowDownToLine data-icon="inline-start" />Download</Button>}</div>{loading ? <Skeleton className="h-96 w-full" /> : document ? <div className="h-[min(70vh,840px)] min-h-80"><FileViewer file={document.blob} filename={document.filename} type={document.type} options={{ autoRenderers: true, rendererMode: "replace", theme, styleIsolation: "shadow", toolbar: { position: "bottom-right", theme: false }, search: true, fit: "width" }} className="block h-full w-full" /></div> : <Alert variant="destructive" className="m-3"><CircleAlert /><AlertTitle>Document could not be previewed</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}</section>
 }
 
 function extensionForMime(mime: string) {
@@ -487,17 +488,40 @@ function extensionForMime(mime: string) {
   return extensions[mime] ?? ""
 }
 
+function QuizCountdown({ seconds }: { seconds: number }) {
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const remaining = seconds % 60
+  const time = hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${String(remaining).padStart(2, "0")}`
+    : `${minutes}:${String(remaining).padStart(2, "0")}`
+
+  return <Badge variant={seconds === 0 ? "destructive" : "secondary"} role="timer"><Clock3 className="size-3.5" />{seconds === 0 ? "Time expired" : `Time remaining ${time}`}</Badge>
+}
+
 function InjectDetail({ inject, submission, api, team, grader, theme, reload }: { inject: Inject; submission: Submission | null; api: ApiClient; team: string; grader: boolean; theme: "light" | "dark"; reload: () => void }) {
   const [answers, setAnswers] = useState<Record<string, unknown>>({})
   const [text, setText] = useState("")
   const [file, setFile] = useState<File | null>(null)
   const [score, setScore] = useState("")
+  const [manualScores, setManualScores] = useState<Record<string, string>>({})
   const [feedback, setFeedback] = useState("")
   const [published, setPublished] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState("")
   const [localError, setLocalError] = useState("")
-  useEffect(() => { setAnswers({}); setText(""); setFile(null); setMessage(""); setLocalError(""); setScore(submission?.score === undefined ? "" : String(submission.score)); setFeedback(submission?.feedback ?? ""); setPublished(submission?.published ?? false) }, [inject.id, submission])
+  const [clockNow, setClockNow] = useState(Date.now)
+  const quizTimeLimitSeconds = inject.quiz?.time_limit_seconds ?? 0
+  const quizStartedAt = inject.quiz?.started_at
+  const quizRemainingSeconds = quizTimeLimitSeconds > 0 && quizStartedAt
+    ? Math.max(0, Math.ceil((Date.parse(quizStartedAt) + quizTimeLimitSeconds * 1000 - clockNow) / 1000))
+    : null
+  useEffect(() => { setAnswers(submissionAnswers(submission)); setText(""); setFile(null); setMessage(""); setLocalError(""); setScore(submission?.score === undefined ? "" : String(submission.score)); setManualScores(Object.fromEntries(Object.entries(submission?.manual_scores ?? {}).map(([id, value]) => [id, String(value)]))); setFeedback(submission?.feedback ?? ""); setPublished(submission?.published ?? false) }, [inject.id, submission])
+  useEffect(() => {
+    if (quizTimeLimitSeconds <= 0 || !quizStartedAt) return
+    const interval = window.setInterval(() => setClockNow(Date.now()), 1000)
+    return () => window.clearInterval(interval)
+  }, [quizTimeLimitSeconds, quizStartedAt])
   const apiPath = `/teams/${encodeURIComponent(team)}/injects/${encodeURIComponent(inject.id)}`
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setBusy(true); setLocalError(""); setMessage("")
@@ -512,31 +536,159 @@ function InjectDetail({ inject, submission, api, team, grader, theme, reload }: 
     } catch (e) { setLocalError(e instanceof Error ? e.message : "Submission failed") }
     finally { setBusy(false) }
   }
-  const postGrade = async () => { setBusy(true); setLocalError(""); setMessage(""); try { const n = Number(score); if (!Number.isFinite(n)) throw new Error("Enter a valid numeric score."); await api.request(`${apiPath}/grade`, { method: "POST", body: JSON.stringify({ score: n, feedback, published }) }); setMessage("Grade saved."); reload() } catch (e) { setLocalError(e instanceof Error ? e.message : "Could not save grade") } finally { setBusy(false) } }
-  return <Card><CardHeader><div className="flex flex-wrap items-start justify-between gap-4"><div><Badge variant="outline" className="mb-3">{inject.quiz ? "Quiz" : inject.document_upload ? "File submission" : "Written response"}</Badge><CardTitle className="text-xl">{inject.name}</CardTitle><CardDescription className="mt-1">{inject.description}</CardDescription></div><Badge variant={inject.available ? "default" : "outline"}>{inject.available ? "Available" : "Not available"}</Badge></div></CardHeader><CardContent className="flex flex-col gap-5">
+  const startNewAttempt = async () => {
+    setBusy(true); setLocalError(""); setMessage("")
+    try {
+      await api.request(`${apiPath}/attempts`, { method: "POST" })
+      setAnswers({}); setText(""); setFile(null); setMessage("New attempt started.")
+      reload()
+    } catch (e) { setLocalError(e instanceof Error ? e.message : "Could not start a new attempt") }
+    finally { setBusy(false) }
+  }
+  const manualQuizPoints = Object.values(manualScores).reduce((total, value) => total + (value === "" ? 0 : Number(value)), 0)
+  const savedManualPoints = Object.values(submission?.manual_scores ?? {}).reduce((total, value) => total + value, 0)
+  const finalScore = inject.quiz ? Number(submission?.score ?? 0) - savedManualPoints + manualQuizPoints : Number(score)
+  const totalPoints = inject.quiz ? quizMaximumPoints(inject.quiz.questions) : inject.document_upload?.points ?? inject.external_grading?.points ?? 0
+  const postGrade = async () => { setBusy(true); setLocalError(""); setMessage(""); try { if (!Number.isFinite(finalScore)) throw new Error("Enter a valid numeric score."); await api.request(`${apiPath}/grade`, { method: "POST", body: JSON.stringify({ score: finalScore, feedback, published, manual_scores: Object.fromEntries(Object.entries(manualScores).map(([id, value]) => [id, value === "" ? 0 : Number(value)])) }) }); setMessage("Grade saved."); reload() } catch (e) { setLocalError(e instanceof Error ? e.message : "Could not save grade") } finally { setBusy(false) } }
+  return <Card><CardHeader><div className="flex flex-wrap items-start justify-between gap-4"><div><Badge variant="outline" className="mb-3">{inject.external_grading ? "External grade" : inject.quiz ? "Quiz" : inject.document_upload ? "File submission" : "Written response"}</Badge><CardTitle className="text-xl">{inject.name}</CardTitle><CardDescription className="mt-1">{inject.description}</CardDescription></div><div className="flex items-center gap-2"><Badge variant={inject.available ? "default" : "outline"}>{inject.available ? "Available" : "Not available"}</Badge>{quizRemainingSeconds !== null && !grader && <QuizCountdown seconds={quizRemainingSeconds} />}</div></div></CardHeader><CardContent className="flex flex-col gap-5">
     {inject.instructions?.text && <div className="whitespace-pre-wrap rounded-xl bg-muted/50 p-4 text-sm leading-6">{inject.instructions.text}</div>}{inject.instructions?.document_url && <DocumentAttachment api={api} path={inject.instructions.document_url} filename="Instructions" title="Instructions" theme={theme} />}
-    {submission && <Alert><CheckCircle2 /><AlertTitle>{submission.submitted ? "Submission received" : "No submission yet"}</AlertTitle><AlertDescription>{submission.submitted_at ? `Submitted ${new Date(submission.submitted_at).toLocaleString()}. ` : ""}{submission.published ? `Published grade: ${submission.score ?? "graded"}. ${submission.feedback || ""}` : submission.submitted ? "Your team can see submission status; grades appear when published." : ""}</AlertDescription></Alert>}
+    {submission && <Alert><CheckCircle2 /><AlertTitle>{submission.published ? "Grade published" : inject.external_grading ? "External grade pending" : submission.submitted ? "Submission received" : "No submission yet"}</AlertTitle><AlertDescription>{submission.submitted_at ? `Submitted ${new Date(submission.submitted_at).toLocaleString()}. ` : ""}{submission.published ? `Published grade: ${submission.score ?? "graded"}. ${submission.feedback || ""}` : inject.external_grading ? "This assignment is completed outside the dashboard." : submission.submitted ? "Your team can see submission status; grades appear when published." : ""}</AlertDescription></Alert>}
+    {!!submission?.attempts?.length && <details className="rounded-lg border px-4 py-3"><summary className="cursor-pointer text-sm font-medium">Previous attempts ({submission.attempts.length})</summary><div className="mt-3 divide-y">{submission.attempts.map(attempt => <div key={attempt.attempt_number} className="py-3 text-sm"><div className="mb-2 flex justify-between text-xs text-muted-foreground"><span>Attempt {attempt.attempt_number}</span><span>{new Date(attempt.submitted_at).toLocaleString()}</span></div>{attempt.response ? <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-xs">{formatResponse(attempt.response)}</pre> : attempt.file_name || "No response"}</div>)}</div></details>}
     {!grader && submission?.submitted && submission.file_name && submission.file_url && <DocumentAttachment api={api} path={submission.file_url} filename={submission.file_name} title="Your submission" theme={theme} />}
-    {!grader && <form onSubmit={submit} className="flex flex-col gap-8">{inject.quiz?.questions.map(question => <QuizQuestion key={question.id} question={question} value={answers[String(question.id)]} onChange={value => setAnswers(current => ({ ...current, [String(question.id)]: value }))} />)}{inject.document_upload && <FieldGroup><Field><FieldLabel htmlFor="inject-file">Upload work</FieldLabel><Input id="inject-file" type="file" accept={inject.document_upload.allowed_file_types?.map(ext => ext.startsWith(".") ? ext : `.${ext}`).join(",")} onChange={e => setFile(e.target.files?.[0] ?? null)} /><FieldDescription>Allowed: {inject.document_upload.allowed_file_types?.join(", ") || "Configured file types"}. Maximum {inject.document_upload.max_file_size_bytes ? `${Math.round(inject.document_upload.max_file_size_bytes / 1024 / 1024)} MB` : "configured size"}.</FieldDescription></Field></FieldGroup>}{inject.external_grading && <FieldGroup><Field><FieldLabel htmlFor="inject-response">Your response</FieldLabel><Textarea id="inject-response" rows={6} value={text} onChange={e => setText(e.target.value)} /></Field></FieldGroup>}{inject.available && <Button type="submit" disabled={busy}>{busy ? "Submittingâ€¦" : submission?.submitted ? "Update submission" : "Submit work"}<Send data-icon="inline-end" /></Button>}</form>}
-    {grader && <div className="flex flex-col gap-4"><Separator /><div><div className="font-medium">Team submission</div><p className="text-sm text-muted-foreground">Review the submission and publish a score when ready.</p></div>{submission?.submitted ? <><div className="rounded-lg bg-muted/50 p-4 text-sm">{submission.response ? <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-xs">{formatResponse(submission.response)}</pre> : submission.file_name && submission.file_url ? <DocumentAttachment api={api} path={submission.file_url} filename={submission.file_name} title="Team submission" theme={theme} /> : "Submitted"}<div className="mt-3 text-xs text-muted-foreground">By {submission.submitted_by} Â· {submission.submitted_at ? new Date(submission.submitted_at).toLocaleString() : ""}</div></div><FieldGroup><Field><FieldLabel htmlFor="grade-score">Score</FieldLabel><Input id="grade-score" type="number" step="any" value={score} onChange={e => setScore(e.target.value)} /></Field><Field><FieldLabel htmlFor="grade-feedback">Feedback</FieldLabel><Textarea id="grade-feedback" rows={3} value={feedback} onChange={e => setFeedback(e.target.value)} /></Field><Field orientation="horizontal" className="items-center justify-between rounded-lg border p-3"><FieldLabel htmlFor="publish-grade">Publish grade to team</FieldLabel><Switch id="publish-grade" checked={published} onCheckedChange={setPublished} /></Field></FieldGroup><Button onClick={() => void postGrade()} disabled={busy || !submission?.submitted}>{busy ? "Savingâ€¦" : "Save grade"}<Check data-icon="inline-end" /></Button></> : <p className="text-sm text-muted-foreground">No team submission has been received yet.</p>}</div>}
+    {!grader && !inject.external_grading && <form onSubmit={submit} className="flex flex-col gap-8">{inject.quiz?.questions.map(question => <QuizQuestion key={question.id} question={question} value={answers[String(question.id)]} disabled={submission?.submitted ?? false} onChange={value => setAnswers(current => ({ ...current, [String(question.id)]: value }))} />)}{inject.document_upload && <FieldGroup><Field><FieldLabel htmlFor="inject-file">Upload work</FieldLabel><Input id="inject-file" type="file" disabled={submission?.submitted} accept={inject.document_upload.allowed_file_types?.map(ext => ext.startsWith(".") ? ext : `.${ext}`).join(",")} onChange={e => setFile(e.target.files?.[0] ?? null)} /><FieldDescription>Allowed: {inject.document_upload.allowed_file_types?.join(", ") || "Configured file types"}. Maximum {inject.document_upload.max_file_size_bytes ? `${Math.round(inject.document_upload.max_file_size_bytes / 1024 / 1024)} MB` : "configured size"}.</FieldDescription></Field></FieldGroup>}{inject.available && !submission?.submitted && <Button type="submit" disabled={busy || (!!inject.quiz && quizRemainingSeconds === 0)}>{busy ? "Submitting\u2026" : inject.quiz && quizRemainingSeconds === 0 ? "Time expired" : "Submit work"}<Send data-icon="inline-end" /></Button>}{inject.available && submission?.submitted && inject.allow_multiple_attempts && <Button type="button" onClick={() => void startNewAttempt()} disabled={busy}>Start new attempt</Button>}</form>}
+    {grader && <div className="flex flex-col gap-4"><Separator /><div><div className="font-medium">{inject.external_grading ? "External assignment grade" : "Grade submission"}</div><p className="text-sm text-muted-foreground">{inject.external_grading ? "Enter a score and optional feedback for work completed outside this dashboard." : "Review each answer, assign points for written responses, then publish the final grade."}</p></div>{submission?.submitted ? inject.quiz ? <QuizGradingReview inject={inject} submission={submission} manualScores={manualScores} setManualScores={setManualScores} /> : <div className="rounded-lg border p-4 text-sm">{submission.response ? <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-xs">{formatResponse(submission.response)}</pre> : submission.file_name && submission.file_url ? <DocumentAttachment api={api} path={submission.file_url} filename={submission.file_name} title="Team submission" theme={theme} /> : "Submitted"}<div className="mt-3 text-xs text-muted-foreground">By {submission.submitted_by} · {submission.submitted_at ? new Date(submission.submitted_at).toLocaleString() : ""}</div></div> : !inject.external_grading && <p className="text-sm text-muted-foreground">No team submission has been received yet.</p>}{(submission?.submitted || inject.external_grading) && <><FieldGroup>{inject.quiz ? <Field><FieldLabel>Final grade</FieldLabel><div className="rounded-md border bg-muted/40 px-3 py-2 text-lg font-semibold tabular-nums">{Number.isFinite(finalScore) ? finalScore : 0} <span className="font-normal text-muted-foreground">/ {totalPoints} points</span></div><FieldDescription>Auto-graded points plus any written response points awarded.</FieldDescription></Field> : <Field><FieldLabel htmlFor="grade-score">Final grade</FieldLabel><div className="flex items-center gap-2"><Input className="w-24 text-right tabular-nums" id="grade-score" type="number" step="any" value={score} onChange={e => setScore(e.target.value)} /><span className="whitespace-nowrap text-sm text-muted-foreground">/ {totalPoints} points</span></div></Field>}<Field><FieldLabel htmlFor="grade-feedback">Feedback for the team</FieldLabel><Textarea id="grade-feedback" rows={3} value={feedback} onChange={e => setFeedback(e.target.value)} /></Field><Field orientation="horizontal" className="items-center justify-between rounded-lg border p-3"><div><FieldLabel htmlFor="publish-grade">Publish grade to team</FieldLabel><FieldDescription>Until published, the team only sees that a submission was received.</FieldDescription></div><Switch id="publish-grade" checked={published} onCheckedChange={setPublished} /></Field></FieldGroup><Button onClick={() => void postGrade()} disabled={busy}>{busy ? "Saving…" : submission?.graded ? "Update grade" : "Save grade"}<Check data-icon="inline-end" /></Button></>}</div>}
     {localError && <Alert variant="destructive"><CircleAlert /><AlertDescription>{localError}</AlertDescription></Alert>}{message && <Alert><CheckCircle2 /><AlertDescription>{message}</AlertDescription></Alert>}
-  </CardContent><CardFooter className="justify-between border-t pt-4 text-xs text-muted-foreground"><span>{inject.availability?.due ? `Due ${new Date(inject.availability.due).toLocaleString()}` : "No due date"}</span>{inject.quiz?.time_limit_seconds ? <span className="flex items-center gap-1"><Clock3 className="size-3.5" />{Math.ceil(inject.quiz.time_limit_seconds / 60)} minute limit</span> : null}</CardFooter></Card>
+  </CardContent><CardFooter className="justify-between border-t pt-4 text-xs text-muted-foreground"><span>{inject.availability?.due ? `Due ${new Date(inject.availability.due).toLocaleString()}` : "No due date"}</span>{quizRemainingSeconds !== null && !grader && <QuizCountdown seconds={quizRemainingSeconds} />}</CardFooter></Card>
 }
 
-function QuizQuestion({ question, value, onChange }: { question: NonNullable<Inject["quiz"]>["questions"][number]; value: unknown; onChange: (value: unknown) => void }) {
+function shuffledOrder(length: number) {
+  const order = Array.from({ length }, (_, index) => index)
+  for (let index = order.length - 1; index > 0; index--) {
+    const target = Math.floor(Math.random() * (index + 1))
+    const current = order[index]!
+    order[index] = order[target]!
+    order[target] = current
+  }
+  if (order.length > 1 && order.every((item, index) => item === index)) {
+    const first = order[0]!
+    order[0] = order[1]!
+    order[1] = first
+  }
+  return order
+}
+
+function submissionAnswers(submission: Submission | null): Record<string, unknown> {
+  if (!submission?.submitted || !submission.response) return {}
+  try {
+    const answers = JSON.parse(submission.response) as unknown
+    return typeof answers === "object" && answers !== null && !Array.isArray(answers) ? answers as Record<string, unknown> : {}
+  } catch { return {} }
+}
+
+function QuizGradingReview({ inject, submission, manualScores, setManualScores }: { inject: Inject; submission: Submission; manualScores: Record<string, string>; setManualScores: React.Dispatch<React.SetStateAction<Record<string, string>>> }) {
+  let answers: Record<string, unknown> = {}
+  try {
+    const parsed = JSON.parse(submission.response ?? "{}") as unknown
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) answers = parsed as Record<string, unknown>
+  } catch { /* Keep the review available if stored answer data is malformed. */ }
+
+  return <div className="flex flex-col gap-3"><div className="flex items-center justify-between text-sm"><span className="font-medium">Answer review</span><span className="text-muted-foreground">Attempt {submission.attempt_number ?? 1} · {submission.submitted_by}</span></div>{inject.quiz?.questions.map(question => {
+    const answer = answers[String(question.id)]
+    const manual = question.text_input
+    const maxPoints = manual?.points ?? 0
+    const response = quizAnswerText(question, answer, false)
+    const correct = quizAnswerText(question, undefined, true)
+    const ordering = question.ordering
+    const matching = question.matching
+    const matchingMap = answer && typeof answer === "object" ? answer as Record<string, number> : {}
+    const choices = question.multiple_choice?.choices ?? question.multiple_select?.choices
+    const selectedChoices = Array.isArray(answer) ? answer : answer === undefined ? [] : [answer]
+    const score = scoreQuizQuestion(question, answer)
+    const orderAnswer = ordering && Array.isArray(answer) ? answer as number[] : []
+    return <section key={question.id} className="rounded-md border p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="font-medium">{question.question || `Question ${question.id + 1}`}</div><div className="mt-1 text-xs text-muted-foreground">{manual ? `Written response · up to ${maxPoints} points` : `Auto-graded · ${score.earned} / ${score.maximum} points`}</div></div>{manual && <div className="shrink-0"><label className="mb-1 block text-xs text-muted-foreground" htmlFor={`manual-score-${question.id}`}>Points awarded</label><div className="flex items-center gap-2"><Input className="w-20 text-right tabular-nums" id={`manual-score-${question.id}`} type="number" step="any" min={Math.min(0, maxPoints)} max={Math.max(0, maxPoints)} value={manualScores[String(question.id)] ?? ""} onChange={event => setManualScores(current => ({ ...current, [String(question.id)]: event.target.value }))} /><span className="whitespace-nowrap text-sm text-muted-foreground">/ {maxPoints} pts</span></div></div>}</div>{matching ? <div className="mt-3 overflow-hidden rounded border text-sm"><div className="hidden grid-cols-[1fr_1fr_1fr_2rem] gap-3 bg-muted/50 px-3 py-2 text-xs font-medium text-muted-foreground sm:grid"><span>Left item</span><span>Team match</span><span>Correct match</span><span /></div>{(matching.pairs ?? []).map(pair => { const selectedId = matchingMap[String(pair.id)]; const selected = matching.pairs?.find(option => option.id === selectedId); const isCorrect = selectedId === pair.id; return <div key={pair.id} className="grid gap-1 border-t px-3 py-2 first:border-t-0 sm:grid-cols-[1fr_1fr_1fr_2rem] sm:items-center sm:gap-3"><span className="font-medium">{pair.left}</span><span className="text-muted-foreground sm:text-foreground">{selected ? <><span className="mr-1 text-xs text-muted-foreground sm:hidden">Team match:</span>{selected.right}</> : <span className="italic">No match</span>}</span><span className="text-muted-foreground sm:text-foreground"><span className="mr-1 text-xs text-muted-foreground sm:hidden">Correct:</span>{pair.right}</span><span className={isCorrect ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}>{isCorrect ? <Check className="size-4" aria-label="Correct match" /> : <X className="size-4" aria-label="Incorrect match" />}</span></div>})}</div> : ordering ? <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2"><div><div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Submitted order</div><ol className="space-y-1">{orderAnswer.map((itemId, position) => <li key={`${position}-${itemId}`} className={`flex items-start gap-2 rounded p-2 ${itemId === ordering.items[position]?.id ? "bg-emerald-500/10" : "bg-destructive/10"}`}><span className="w-5 shrink-0 text-muted-foreground">{position + 1}.</span><span className="min-w-0 flex-1">{ordering.items.find(item => item.id === itemId)?.text ?? "Unknown item"}</span><span className="text-xs text-muted-foreground">{itemId === ordering.items[position]?.id ? "Correct" : "Out of order"}</span></li>)}</ol></div><div><div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Correct order</div><ol className="space-y-1">{ordering.items.map((item, position) => <li key={item.id} className="flex gap-2 rounded bg-muted/40 p-2"><span className="w-5 shrink-0 text-muted-foreground">{position + 1}.</span>{item.text}</li>)}</ol></div></div> : choices ? <ul className="mt-3 space-y-1">{choices.map(choice => <li key={choice.id} className="flex items-center gap-2 rounded bg-muted/30 px-3 py-2 text-sm"><span className={choice.is_correct ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}>{choice.is_correct ? <Check className="size-4" aria-label="Correct option" /> : <X className="size-4" aria-label="Incorrect option" />}</span><span className="min-w-0 flex-1">{choice.text}</span><span className="text-xs text-muted-foreground">{selectedChoices.includes(choice.id) ? "Selected" : ""}</span></li>)}</ul> : <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2"><div><div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Team answer</div><div className="rounded bg-muted/40 p-2">{response || <span className="italic text-muted-foreground">No answer</span>}</div></div>{!manual && <div><div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Correct answer</div><div className="rounded bg-muted/40 p-2">{correct}</div></div>}</div>}</section>
+  })}</div>
+}
+
+function scoreQuizQuestion(question: QuizQuestionType, answer: unknown) {
+  let earned = 0
+  let maximum = 0
+  if (question.multiple_choice) {
+    maximum = Math.max(0, question.multiple_choice.points)
+    const selected = question.multiple_choice.choices.find(choice => choice.id === answer)
+    if (selected?.is_correct) earned = question.multiple_choice.points
+  } else if (question.multiple_select) {
+    const choices = question.multiple_select.choices
+    const selectedIds = Array.isArray(answer) ? answer : []
+    const raw = choices.filter(choice => selectedIds.includes(choice.id)).reduce((total, choice) => total + (choice.is_correct ? question.multiple_select!.points_for_correct : question.multiple_select!.points_for_incorrect), 0)
+    earned = Math.max(raw, question.multiple_select.minimum_points_for_question)
+    maximum = Math.max(choices.filter(choice => choice.is_correct).length * Math.max(0, question.multiple_select.points_for_correct), question.multiple_select.minimum_points_for_question)
+  } else if (question.true_false) {
+    maximum = Math.max(0, question.true_false.points)
+    if (answer === question.true_false.correct_answer) earned = question.true_false.points
+  } else if (question.number_input) {
+    maximum = Math.max(0, question.number_input.points)
+    const margin = question.number_input.margin_of_error
+    const number = typeof answer === "number" ? answer : Number.NaN
+    if ((question.number_input.correct_answers ?? []).some(correct => number >= correct - (margin?.below ?? 0) && number <= correct + (margin?.above ?? 0))) earned = question.number_input.points
+  } else if (question.matching) {
+    const pairs = question.matching.pairs ?? []
+    const mapping = answer && typeof answer === "object" ? answer as Record<string, number> : {}
+    const raw = pairs.reduce((total, pair, index) => total + (mapping[String(pair.id)] === index ? question.matching!.points_for_correct ?? 0 : question.matching!.points_for_incorrect ?? 0), 0)
+    earned = Math.max(raw, question.matching.minimum_points_for_question ?? 0)
+    maximum = Math.max(pairs.length * (question.matching.points_for_correct ?? 0), question.matching.minimum_points_for_question ?? 0)
+  } else if (question.ordering) {
+    const ordering = question.ordering
+    const order = Array.isArray(answer) ? answer : []
+    const raw = ordering.items.reduce((total, item, position) => total + (order[position] === item.id ? ordering.points_for_correct ?? 0 : ordering.points_for_incorrect ?? 0), 0)
+    earned = Math.max(raw, ordering.minimum_points_for_question ?? 0)
+    maximum = Math.max(ordering.items.length * (ordering.points_for_correct ?? 0), ordering.minimum_points_for_question ?? 0)
+  }
+  return { earned, maximum }
+}
+
+function quizMaximumPoints(questions: QuizQuestionType[]) {
+  return questions.reduce((total, question) => total + (question.text_input ? Math.max(0, question.text_input.points) : scoreQuizQuestion(question, undefined).maximum), 0)
+}
+
+function quizAnswerText(question: QuizQuestionType, answer: unknown, correct: boolean): string {
+  if (question.multiple_choice) {
+    const selected = correct ? question.multiple_choice.choices.filter(choice => choice.is_correct).map(choice => choice.text) : question.multiple_choice.choices.filter(choice => choice.id === answer).map(choice => choice.text)
+    return selected.join(", ")
+  }
+  if (question.multiple_select) {
+    const ids = correct ? question.multiple_select.choices.filter(choice => choice.is_correct).map(choice => choice.id) : Array.isArray(answer) ? answer : []
+    return question.multiple_select.choices.filter(choice => ids.includes(choice.id)).map(choice => choice.text).join(", ")
+  }
+  if (question.true_false) return correct ? String(question.true_false.correct_answer) : typeof answer === "boolean" ? String(answer) : ""
+  if (question.number_input) return correct ? (question.number_input.correct_answers ?? []).join(", ") : answer === undefined || answer === null ? "" : String(answer)
+  if (question.text_input) return typeof answer === "string" ? answer : ""
+  if (question.ordering) {
+    const ids = correct ? question.ordering.items.map(item => item.id) : Array.isArray(answer) ? answer : []
+    return ids.map(id => question.ordering!.items.find(item => item.id === id)?.text).filter(Boolean).join(" → ")
+  }
+  if (question.matching) {
+    const pairs = question.matching.pairs ?? []
+    const mapping = answer && typeof answer === "object" ? answer as Record<string, number> : {}
+    return pairs.map((pair, index) => `${pair.left} → ${pairs.find(candidate => candidate.id === (correct ? index : mapping[String(pair.id)]))?.right ?? "—"}`).join(" · ")
+  }
+  return ""
+}
+
+function QuizQuestion({ question, value, disabled = false, onChange }: { question: NonNullable<Inject["quiz"]>["questions"][number]; value: unknown; disabled?: boolean; onChange: (value: unknown) => void }) {
   const prompt = question.question || `Question ${question.id + 1}`
   const choiceSet = question.multiple_choice?.choices || question.multiple_select?.choices
   const orderingItems = question.ordering?.items
+  const [initialOrder] = useState(() => shuffledOrder(orderingItems?.length ?? 0))
   const matchingPairs = question.matching?.pairs ?? []
   const mapping = typeof value === "object" && value ? value as Record<string, number> : {}
-  const order = Array.isArray(value) && orderingItems ? value as number[] : orderingItems?.map((_, index) => index) ?? []
+  const order = Array.isArray(value) && orderingItems ? value as number[] : initialOrder
   const hasMatchingOrder = matchingPairs.length > 0 && matchingPairs.every(pair => Number.isInteger(mapping[String(pair.id)])) && new Set(matchingPairs.map(pair => mapping[String(pair.id)])).size === matchingPairs.length
   const matchingOrder = hasMatchingOrder ? matchingPairs.map(pair => mapping[String(pair.id)]!) : matchingPairs.map(pair => pair.id).reverse()
 
   useEffect(() => {
-    if (orderingItems && !Array.isArray(value)) onChange(orderingItems.map((_, index) => index))
+    if (orderingItems && !Array.isArray(value)) onChange(initialOrder)
     if (matchingPairs.length && !hasMatchingOrder) onChange(Object.fromEntries(matchingPairs.map((pair, index) => [String(pair.id), matchingOrder[index]])))
-  }, [question.id, orderingItems, matchingPairs, hasMatchingOrder, matchingOrder, value, onChange])
+  }, [question.id, orderingItems, initialOrder, matchingPairs, hasMatchingOrder, matchingOrder, value, onChange])
 
   const moveOrderItem = (itemId: number, targetId: number, after = false) => {
     const next = [...order]
@@ -558,12 +710,12 @@ function QuizQuestion({ question, value, onChange }: { question: NonNullable<Inj
   }
 
   return <FieldGroup className="gap-4 border-b pb-7 last:border-0"><Field><FieldLabel className="text-base">{prompt}</FieldLabel>
-    {choiceSet && <div className="flex flex-col gap-2">{choiceSet.map(choice => <label key={choice.id} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm hover:bg-muted/40"><input type={question.multiple_select ? "checkbox" : "radio"} name={`q-${question.id}`} checked={question.multiple_select ? Array.isArray(value) && value.includes(choice.id) : value === choice.id} onChange={event => { if (question.multiple_select) { const list = Array.isArray(value) ? value as number[] : []; onChange(event.target.checked ? [...list, choice.id] : list.filter(id => id !== choice.id)) } else onChange(choice.id) }} />{choice.text}</label>)}</div>}
-    {question.true_false && <Select value={typeof value === "string" ? value : ""} onValueChange={onChange}><SelectTrigger><SelectValue placeholder="Choose true or false" /></SelectTrigger><SelectContent><SelectGroup><SelectItem value="true">True</SelectItem><SelectItem value="false">False</SelectItem></SelectGroup></SelectContent></Select>}
-    {question.number_input && <Input type="number" value={typeof value === "string" || typeof value === "number" ? value : ""} onChange={e => onChange(e.target.value)} />}
-    {question.text_input && <Textarea rows={3} value={typeof value === "string" ? value : ""} onChange={e => onChange(e.target.value)} />}
-    {matchingPairs.length > 0 && <><p className="text-xs text-muted-foreground">Drag the right-side choices to arrange each row. Use arrow keys while focused.</p><div className="grid gap-2 sm:grid-cols-2"><div className="flex flex-col gap-2">{matchingPairs.map(pair => <div key={pair.id} className="flex min-h-12 items-center rounded-md border bg-muted/30 p-3 text-sm">{pair.left}</div>)}</div><div className="flex flex-col gap-2" aria-label="Drag right-side answers to match each row">{matchingOrder.map((optionId, index) => { const option = matchingPairs.find(pair => pair.id === optionId); if (!option) return null; return <button key={optionId} type="button" draggable onDragStart={event => event.dataTransfer.setData("text/plain", String(optionId))} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const draggedId = Number(event.dataTransfer.getData("text/plain")); const bounds = event.currentTarget.getBoundingClientRect(); moveMatchingOption(draggedId, optionId, event.clientY > bounds.top + bounds.height / 2) }} onKeyDown={event => { if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return; event.preventDefault(); const target = index + (event.key === "ArrowUp" ? -1 : 1); if (target >= 0 && target < matchingOrder.length) { const next = [...matchingOrder]; [next[index], next[target]] = [next[target]!, next[index]!]; onChange(Object.fromEntries(matchingPairs.map((pair, row) => [String(pair.id), next[row]]))) } }} className="flex min-h-12 cursor-grab items-center gap-2 rounded-md border p-3 text-left text-sm hover:bg-muted/40 active:cursor-grabbing"><GripVertical className="size-4 shrink-0 text-muted-foreground" />{option.right}</button> })}</div></div></>}
-    {orderingItems && <><p className="text-xs text-muted-foreground">Drag items or use the arrow keys to set their order.</p><div className="flex flex-col gap-2" aria-label="Drag items to set their order">{order.map(itemId => { const item = orderingItems[itemId]; if (!item) return null; return <button key={itemId} type="button" draggable onDragStart={event => event.dataTransfer.setData("text/plain", String(itemId))} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const draggedId = Number(event.dataTransfer.getData("text/plain")); const bounds = event.currentTarget.getBoundingClientRect(); moveOrderItem(draggedId, itemId, event.clientY > bounds.top + bounds.height / 2) }} onKeyDown={event => { if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return; event.preventDefault(); const current = order.indexOf(itemId); const target = current + (event.key === "ArrowUp" ? -1 : 1); if (target >= 0 && target < order.length) { const next = [...order]; [next[current], next[target]] = [next[target]!, next[current]!]; onChange(next) } }} className="flex min-h-12 cursor-grab items-center gap-3 rounded-md border p-3 text-left text-sm hover:bg-muted/40 active:cursor-grabbing"><GripVertical className="size-4 shrink-0 text-muted-foreground" />{item.text}</button> })}</div></>}
+    {choiceSet && <div className="flex flex-col gap-2">{choiceSet.map(choice => <label key={choice.id} className="flex items-center gap-3 rounded-lg border p-3 text-sm"><input disabled={disabled} type={question.multiple_select ? "checkbox" : "radio"} name={`q-${question.id}`} checked={question.multiple_select ? Array.isArray(value) && value.includes(choice.id) : value === choice.id} onChange={event => { if (question.multiple_select) { const list = Array.isArray(value) ? value as number[] : []; onChange(event.target.checked ? [...list, choice.id] : list.filter(id => id !== choice.id)) } else onChange(choice.id) }} />{choice.text}</label>)}</div>}
+    {question.true_false && <Select disabled={disabled} value={typeof value === "boolean" ? String(value) : ""} onValueChange={answer => onChange(answer === "true")}><SelectTrigger><SelectValue placeholder="Choose true or false" /></SelectTrigger><SelectContent><SelectGroup><SelectItem value="true">True</SelectItem><SelectItem value="false">False</SelectItem></SelectGroup></SelectContent></Select>}
+    {question.number_input && <Input disabled={disabled} type="number" value={typeof value === "number" ? value : ""} onChange={e => onChange(e.target.value === "" ? undefined : Number(e.target.value))} />}
+    {question.text_input && <Textarea disabled={disabled} rows={3} value={typeof value === "string" ? value : ""} onChange={e => onChange(e.target.value)} />}
+    {matchingPairs.length > 0 && <><p className="text-xs text-muted-foreground">Drag the right-side choices to arrange each row. Use arrow keys while focused.</p><div className="grid gap-2 sm:grid-cols-2"><div className="flex flex-col gap-2">{matchingPairs.map(pair => <div key={pair.id} className="flex min-h-12 items-center rounded-md border bg-muted/30 p-3 text-sm">{pair.left}</div>)}</div><div className="flex flex-col gap-2" aria-label="Drag right-side answers to match each row">{matchingOrder.map((optionId, index) => { const option = matchingPairs.find(pair => pair.id === optionId); if (!option) return null; return <button key={optionId} type="button" disabled={disabled} draggable={!disabled} onDragStart={event => event.dataTransfer.setData("text/plain", String(optionId))} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const draggedId = Number(event.dataTransfer.getData("text/plain")); const bounds = event.currentTarget.getBoundingClientRect(); moveMatchingOption(draggedId, optionId, event.clientY > bounds.top + bounds.height / 2) }} onKeyDown={event => { if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return; event.preventDefault(); const target = index + (event.key === "ArrowUp" ? -1 : 1); if (target >= 0 && target < matchingOrder.length) { const next = [...matchingOrder]; [next[index], next[target]] = [next[target]!, next[index]!]; onChange(Object.fromEntries(matchingPairs.map((pair, row) => [String(pair.id), next[row]]))) } }} className="flex min-h-12 cursor-grab items-center gap-2 rounded-md border p-3 text-left text-sm hover:bg-muted/40 active:cursor-grabbing disabled:cursor-default disabled:opacity-100"><GripVertical className="size-4 shrink-0 text-muted-foreground" />{option.right}</button> })}</div></div></>}
+    {orderingItems && <><p className="text-xs text-muted-foreground">Drag items or use the arrow keys to set their order.</p><div className="flex flex-col gap-2" aria-label="Drag items to set their order">{order.map(itemId => { const item = orderingItems[itemId]; if (!item) return null; return <button key={itemId} type="button" disabled={disabled} draggable={!disabled} onDragStart={event => event.dataTransfer.setData("text/plain", String(itemId))} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const draggedId = Number(event.dataTransfer.getData("text/plain")); const bounds = event.currentTarget.getBoundingClientRect(); moveOrderItem(draggedId, itemId, event.clientY > bounds.top + bounds.height / 2) }} onKeyDown={event => { if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return; event.preventDefault(); const current = order.indexOf(itemId); const target = current + (event.key === "ArrowUp" ? -1 : 1); if (target >= 0 && target < order.length) { const next = [...order]; [next[current], next[target]] = [next[target]!, next[current]!]; onChange(next) } }} className="flex min-h-12 cursor-grab items-center gap-3 rounded-md border p-3 text-left text-sm hover:bg-muted/40 active:cursor-grabbing disabled:cursor-default disabled:opacity-100"><GripVertical className="size-4 shrink-0 text-muted-foreground" />{item.text}</button> })}</div></>}
   </Field></FieldGroup>
 }
 

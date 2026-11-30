@@ -227,6 +227,9 @@ func InitAndValidateChecksConfig() (err error) {
 
 				if question.Ordering != nil {
 					questionKinds++
+					if len(question.Ordering.Items) < 2 {
+						allErrs = append(allErrs, fmt.Errorf("inject %s quiz question %d ordering needs at least two items", injectID, questionIndex))
+					}
 				}
 
 				if question.TrueFalse != nil {

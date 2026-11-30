@@ -21,25 +21,29 @@ export type Inject = {
   name: string
   description: string
   available?: boolean
+  allow_multiple_attempts?: boolean
+  attempt_number?: number
   availability?: { from?: string; due?: string }
   instructions?: { text?: string; document_url?: string }
-  quiz?: { time_limit_seconds?: number; questions: QuizQuestion[] }
-  document_upload?: { allowed_file_types?: string[]; max_file_size_bytes?: number }
-  external_grading?: Record<string, unknown>
+  quiz?: { time_limit_seconds?: number; started_at?: string; questions: QuizQuestion[] }
+  document_upload?: { points: number; allowed_file_types?: string[]; max_file_size_bytes?: number }
+  external_grading?: { points: number }
 }
 export type QuizQuestion = {
   id: number
   question: string
-  multiple_choice?: { points: number; choices: { id: number; text: string }[] }
-  multiple_select?: { points_for_correct: number; points_for_incorrect: number; minimum_points_for_question: number; choices: { id: number; text: string }[] }
-  true_false?: { points: number }
-  number_input?: { points: number; kind: string; margin_of_error?: { above: number; below: number } }
+  multiple_choice?: { points: number; choices: { id: number; text: string; is_correct?: boolean }[] }
+  multiple_select?: { points_for_correct: number; points_for_incorrect: number; minimum_points_for_question: number; choices: { id: number; text: string; is_correct?: boolean }[] }
+  true_false?: { points: number; correct_answer?: boolean }
+  number_input?: { points: number; kind: string; correct_answers?: number[]; margin_of_error?: { above: number; below: number } }
   text_input?: { points: number; kind: string }
-  matching?: { pairs?: { id: number; left: string; right: string }[] }
-  ordering?: { items: { id: number; text: string }[] }
+  matching?: { points_for_correct?: number; points_for_incorrect?: number; minimum_points_for_question?: number; pairs?: { id: number; left: string; right: string }[] }
+  ordering?: { points_for_correct?: number; points_for_incorrect?: number; minimum_points_for_question?: number; items: { id: number; text: string }[] }
 }
 export type Submission = {
   submitted: boolean
+  attempt_number?: number
+  attempts?: { attempt_number: number; submitted_at: string; response?: string; file_name?: string; score?: number; graded?: boolean; published?: boolean; feedback?: string }[]
   submitted_by?: string
   submitted_at?: string
   response?: string
@@ -49,6 +53,7 @@ export type Submission = {
   graded?: boolean
   published?: boolean
   feedback?: string
+  manual_scores?: Record<string, number>
 }
 export type CheckEvent = { event_id: number; check_id: string; state: string; timestamp: string; score: number }
 
@@ -58,6 +63,31 @@ export function normalizeApiUrl(value: string) {
   url.search = ""
   url.hash = ""
   return url.toString().replace(/\/$/, "")
+}
+
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = "ApiError"
+    this.status = status
+  }
+}
+
+async function responseError(response: Response): Promise<ApiError> {
+  const body = await response.text().catch(() => "")
+  let message = `Engine returned ${response.status} ${response.statusText}`
+  if (body) {
+    try {
+      const payload = JSON.parse(body) as { error?: string; message?: string }
+      message = payload.error || payload.message || body
+    } catch {
+      message = body
+    }
+  }
+
+  return new ApiError(message, response.status)
 }
 
 export class ApiClient {
@@ -77,8 +107,7 @@ export class ApiClient {
       throw new Error("Could not reach this engine. Check the API URL and network access.")
     }
     if (!response.ok) {
-      const payload = await response.json().catch(() => null) as { error?: string; message?: string } | null
-      throw new Error(payload?.error || payload?.message || `Engine returned ${response.status} ${response.statusText}`)
+      throw await responseError(response)
     }
     const disposition = response.headers.get("Content-Disposition") ?? ""
     const encodedName = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1]
@@ -101,8 +130,7 @@ export class ApiClient {
       throw new Error("Could not reach this engine. Check the API URL and network access.")
     }
     if (!response.ok) {
-      const payload = await response.json().catch(() => null) as { error?: string; message?: string } | null
-      throw new Error(payload?.error || payload?.message || `Engine returned ${response.status} ${response.statusText}`)
+      throw await responseError(response)
     }
     if (response.status === 204) return undefined as T
     return response.json() as Promise<T>

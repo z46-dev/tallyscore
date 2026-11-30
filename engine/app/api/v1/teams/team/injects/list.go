@@ -45,7 +45,12 @@ func List(ctx fiber.Ctx) (err error) {
 		}
 
 		var view map[string]any
-		if view, err = PublicView(inject, teamID); err != nil {
+		if user.Grader {
+			view, err = GraderView(inject, teamID)
+		} else {
+			view, err = PublicView(inject, teamID)
+		}
+		if err != nil {
 			return fiber.ErrInternalServerError
 		}
 

@@ -62,14 +62,15 @@ type (
 	}
 
 	InjectConfig struct {
-		ID              string                    `json:"-"`
-		Name            string                    `json:"name"`
-		Description     string                    `json:"description"`
-		Instructions    *InjectInstructionsConfig `json:"instructions"`
-		Availability    *InjectAvailabilityConfig `json:"availability"`
-		Quiz            *QuizConfig               `json:"quiz,omitempty"`
-		DocumentUpload  *DocumentUploadConfig     `json:"document_upload,omitempty"`
-		ExternalGrading *ExternalGradingConfig    `json:"external_grading,omitempty"`
+		ID                    string                    `json:"-"`
+		Name                  string                    `json:"name"`
+		Description           string                    `json:"description"`
+		AllowMultipleAttempts bool                      `json:"allow_multiple_attempts"`
+		Instructions          *InjectInstructionsConfig `json:"instructions"`
+		Availability          *InjectAvailabilityConfig `json:"availability"`
+		Quiz                  *QuizConfig               `json:"quiz,omitempty"`
+		DocumentUpload        *DocumentUploadConfig     `json:"document_upload,omitempty"`
+		ExternalGrading       *ExternalGradingConfig    `json:"external_grading,omitempty"`
 	}
 
 	InjectInstructionsConfig struct {

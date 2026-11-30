@@ -13,6 +13,7 @@ func Get(ctx fiber.Ctx) (err error) {
 	var (
 		teamID   string = ctx.Params("teamID")
 		injectID string = ctx.Params("injectID")
+		attempt  *db.TeamInject
 	)
 
 	var user *db.User
@@ -30,20 +31,33 @@ func Get(ctx fiber.Ctx) (err error) {
 		return
 	}
 
-	if !user.Grader && inject.Quiz != nil && inject.Quiz.TimeLimitSeconds > 0 {
-		if _, err = db.StartInject(teamID, injectID); err != nil {
+	if !user.Grader && inject.ExternalGrading == nil {
+		if attempt, err = db.StartInject(teamID, injectID); err != nil {
 			return fiber.ErrInternalServerError
 		}
 	}
 
 	var view map[string]any
-	if view, err = PublicView(inject, teamID); err != nil {
+	if user.Grader {
+		view, err = GraderView(inject, teamID)
+	} else {
+		view, err = PublicView(inject, teamID)
+	}
+	if err != nil {
 		err = fiber.ErrInternalServerError
 		return
 	}
 
 	view["id"] = injectID
 	view["available"] = Available(inject, time.Now())
+	if attempt != nil {
+		view["attempt_number"] = attempt.AttemptNumber
+	}
+	if attempt != nil && inject.Quiz != nil && inject.Quiz.TimeLimitSeconds > 0 {
+		if quiz, ok := view["quiz"].(map[string]any); ok {
+			quiz["started_at"] = attempt.StartedAt
+		}
+	}
 	err = ctx.JSON(view)
 	return
 }

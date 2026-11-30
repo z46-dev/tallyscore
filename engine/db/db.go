@@ -182,8 +182,10 @@ func UserHasTeam(user *User, teamID string) (hasTeam bool) {
 }
 
 // StartInject records the first time a team opens a timed inject.
-func StartInject(teamID, injectID string) (startedAt time.Time, err error) {
-	var assignment *TeamInject
+func StartInject(teamID, injectID string) (assignment *TeamInject, err error) {
+	var (
+		changed bool
+	)
 	if assignment, err = TeamInjects.Select(teamID + "/" + injectID); err != nil {
 		return
 	} else if assignment == nil {
@@ -191,14 +193,50 @@ func StartInject(teamID, injectID string) (startedAt time.Time, err error) {
 		return
 	}
 
+	if assignment.AttemptNumber == 0 {
+		assignment.AttemptNumber = 1
+		changed = true
+		var submission *InjectSubmission
+		if submission, err = InjectSubmissions.Select(teamID + "/" + injectID); err != nil {
+			return
+		} else if submission != nil && !submission.SubmittedAt.IsZero() && submission.AttemptNumber == 0 {
+			submission.AttemptNumber = 1
+			if err = InjectSubmissions.Update(submission); err != nil {
+				return
+			}
+		}
+	}
 	if assignment.StartedAt.IsZero() {
 		assignment.StartedAt = time.Now().UTC()
+		changed = true
+	}
+	if changed {
 		if err = TeamInjects.Update(assignment); err != nil {
 			return
 		}
 	}
 
-	startedAt = assignment.StartedAt
+	return
+}
+
+// StartNewInjectAttempt advances an assignment and resets its timed attempt start.
+func StartNewInjectAttempt(teamID, injectID string) (assignment *TeamInject, err error) {
+	scoreLock.Lock()
+	defer scoreLock.Unlock()
+
+	if assignment, err = TeamInjects.Select(teamID + "/" + injectID); err != nil {
+		return
+	} else if assignment == nil {
+		err = fmt.Errorf("inject %s is not assigned to team %s", injectID, teamID)
+		return
+	}
+
+	assignment.AttemptNumber++
+	assignment.StartedAt = time.Now().UTC()
+	if err = TeamInjects.Update(assignment); err != nil {
+		return
+	}
+
 	return
 }
 
@@ -577,7 +615,7 @@ func rebuildTeamScores() (err error) {
 	if submissions, err = InjectSubmissions.SelectAll(); err != nil {
 		return
 	}
-	
+
 	for _, submission := range submissions {
 		if submission.Published {
 			scores[submission.TeamID] += submission.Score
