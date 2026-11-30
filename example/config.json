@@ -1,0 +1,317 @@
+{
+    "web_server": {
+        "bind_address": "127.0.0.1:8443",
+        "allowed_origins": "http://localhost:5500,http://127.0.0.1:5500,http://[::1]:5500",
+        "tls_directory": ""
+    },
+    "database": {
+        "file_path": "./tallyscore.db",
+        "max_history_minutes": 0
+    },
+    "checks": {
+        "python_script_directory": "./checks_src",
+        "scheduling_merge_strategy": "always",
+        "calendar": [
+            {
+                "datetime": "",
+                "event": "start"
+            },
+            {
+                "datetime": "2026-11-29T23:59:59.59Z",
+                "event": "end"
+            },
+            {
+                "datetime": "2026-11-30T01:00:00.00Z",
+                "event": "start"
+            }
+        ],
+        "groups": {
+            "all": {
+                "name": "All checks",
+                "description": "Group for all checks",
+                "schedule": {
+                    "kind": "window",
+                    "window_seconds": 90
+                },
+                "groups": {
+                    "cron": {
+                        "name": "Cron checks",
+                        "description": "Group for cron checks",
+                        "schedule": {
+                            "kind": "cron",
+                            "cron_expression": "*/3 * * * *"
+                        },
+                        "checks": {
+                            "uptime": {
+                                "name": "Uptime check",
+                                "description": "Checks the uptime of the host machine",
+                                "python_script_file": "uptime.py",
+                                "timeout_seconds": 10,
+                                "scoring": {
+                                    "pass": 1,
+                                    "fail": 0,
+                                    "error": 0,
+                                    "warn": 0.25,
+                                    "timeout": 0
+                                }
+                            }
+                        }
+                    }
+                },
+                "checks": {
+                    "ping": {
+                        "name": "Ping google.com",
+                        "description": "Pings google.com to check if the internet is working",
+                        "python_script_file": "ping.py",
+                        "timeout_seconds": 10,
+                        "scoring": {
+                            "pass": 2,
+                            "fail": -2,
+                            "error": -1,
+                            "warn": 1,
+                            "timeout": 0
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "injects": {
+        "simple_quiz": {
+            "name": "Simple Quiz",
+            "description": "A simple canvas-style quiz",
+            "instructions": {
+                "text": "Please answer the following questions. You have 20 minutes to complete the quiz once starting it."
+            },
+            "availability": {
+                "from": "2026-11-29T22:00:00.00Z",
+                "due": "2026-12-30T01:00:00.00Z"
+            },
+            "allow_multiple_attempts": false,
+            "quiz": {
+                "time_limit_seconds": 1200,
+                "shuffle_questions": true,
+                "questions": [
+                    {
+                        "question": "Select the best answer",
+                        "multiple_choice": {
+                            "points": 1,
+                            "shuffle_choices": true,
+                            "choices": [
+                                {
+                                    "text": "Choice 1",
+                                    "is_correct": true
+                                },
+                                {
+                                    "text": "Choice 2",
+                                    "is_correct": false
+                                },
+                                {
+                                    "text": "Choice 3",
+                                    "is_correct": false
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "question": "Select all that apply",
+                        "multiple_select": {
+                            "points_for_correct": 1,
+                            "points_for_incorrect": -1,
+                            "minimum_points_for_question": -1,
+                            "shuffle_choices": true,
+                            "choices": [
+                                {
+                                    "text": "Choice A",
+                                    "is_correct": true
+                                },
+                                {
+                                    "text": "Choice B",
+                                    "is_correct": true
+                                },
+                                {
+                                    "text": "Choice C",
+                                    "is_correct": false
+                                },
+                                {
+                                    "text": "Choice D",
+                                    "is_correct": false
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "question": "Write a short answer",
+                        "text_input": {
+                            "points": 2,
+                            "kind": "short"
+                        }
+                    },
+                    {
+                        "question": "Write a long answer",
+                        "text_input": {
+                            "points": 2,
+                            "kind": "long"
+                        }
+                    },
+                    {
+                        "question": "Match the following",
+                        "matching": {
+                            "points_for_correct": 2,
+                            "points_for_incorrect": -1,
+                            "minimum_points_for_question": 0,
+                            "shuffle_left_side": true,
+                            "pairs": [
+                                {
+                                    "left": "Item 1",
+                                    "right": "Match A"
+                                },
+                                {
+                                    "left": "Item 2",
+                                    "right": "Match B"
+                                },
+                                {
+                                    "left": "Item 3",
+                                    "right": "Match C"
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "question": "Order the following",
+                        "ordering": {
+                            "points_for_correct": 1,
+                            "points_for_incorrect": 0,
+                            "minimum_points_for_question": 0,
+                            "items": [
+                                {
+                                    "text": "Item 1"
+                                },
+                                {
+                                    "text": "Item 2"
+                                },
+                                {
+                                    "text": "Item 3"
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "question": "True or False?",
+                        "true_false": {
+                            "points": 1,
+                            "correct_answer": true
+                        }
+                    },
+                    {
+                        "question": "Enter a number",
+                        "number_input": {
+                            "points": 1,
+                            "kind": "integer",
+                            "margin_of_error": {
+                                "above": 1,
+                                "below": 2
+                            },
+                            "correct_answers": [
+                                42
+                            ]
+                        }
+                    }
+                ]
+            }
+        },
+        "document_upload": {
+            "name": "Document Upload",
+            "description": "Upload a document to the server",
+            "instructions": {
+                "document_file": "./injects/document_upload_instructions.pdf"
+            },
+            "availability": {
+                "from": "2026-11-29T22:00:00.00Z",
+                "due": "2026-12-30T01:00:00.00Z"
+            },
+            "allow_multiple_attempts": false,
+            "document_upload": {
+                "points": 5,
+                "allowed_file_types": [
+                    "pdf",
+                    "docx",
+                    "txt"
+                ],
+                "max_file_size_bytes": 16777216
+            }
+        },
+        "external_grading": {
+            "name": "External Grading",
+            "description": "Grading will be done by a inject grader",
+            "instructions": {
+                "text": "Grading will be done later by an inject grader."
+            },
+            "availability": {
+                "from": "2026-11-29T22:00:00.00Z",
+                "due": "2026-12-30T01:00:00.00Z"
+            },
+            "external_grading": {
+                "points": 10
+            }
+        }
+    },
+    "teams": {
+        "team1": {
+            "name": "Team 1",
+            "description": "This is team 1",
+            "groups": [
+                "all"
+            ],
+            "injects": [
+                "simple_quiz",
+                "document_upload",
+                "external_grading"
+            ],
+            "data": {
+                "team": 1,
+                "host": "google.com"
+            }
+        },
+        "team2": {
+            "name": "Team 2",
+            "description": "This is team 2",
+            "groups": [
+                "all"
+            ],
+            "injects": [
+                "simple_quiz",
+                "document_upload",
+                "external_grading"
+            ],
+            "data": {
+                "team": 2,
+                "host": "bing.com"
+            }
+        }
+    },
+    "users": {
+        "admin": {
+            "full_name": "Administrator",
+            "password": "adminpassword",
+            "grader": true,
+            "teams": []
+        },
+        "team1": {
+            "full_name": "Team 1 User",
+            "password": "team1password",
+            "grader": false,
+            "teams": [
+                "team1"
+            ]
+        },
+        "team2": {
+            "full_name": "Team 2 User",
+            "password": "team2password",
+            "grader": false,
+            "teams": [
+                "team2"
+            ]
+        }
+    }
+}
