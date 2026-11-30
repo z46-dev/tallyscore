@@ -44,7 +44,7 @@ jobs:
           GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" CGO_ENABLED=0 \
             go build -trimpath -ldflags="-s -w" \
             -o "dist/tallyscore-${{ matrix.goos }}-${{ matrix.goarch }}${extension}" ./engine
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: engine-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist/tallyscore-*
@@ -65,7 +65,7 @@ jobs:
           bun install --frozen-lockfile
           bun run build
           cp ../deploy/apache.htaccess dist/.htaccess
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: frontend-build
           path: dashboard/dist/
@@ -105,7 +105,7 @@ jobs:
           cp python/src/tallyscore/*.py "$release_root/python/src/tallyscore/"
           cd "$release_root"
           zip -qr "$GITHUB_WORKSPACE/tallyscore-release.zip" .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: tallyscore-release
           path: ${{ runner.temp }}/release/tallyscore-release/
