@@ -7,8 +7,8 @@ import (
 )
 
 // Init registers API routes on the application.
-func Init(app *fiber.App, _log *golog.Logger) {
+func Init(app *fiber.App, _log *golog.Logger) (err error) {
 	var apiGroup fiber.Router = app.Group("/api")
-
-	v1.Init(apiGroup, _log)
+	err = v1.Init(apiGroup, _log)
+	return
 }

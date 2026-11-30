@@ -14,7 +14,7 @@ import (
 // Init creates the HTTP application and starts its listener.
 func Init(log *golog.Logger) (err error) {
 	var (
-		app            *fiber.App = fiber.New(fiber.Config{})
+		app            *fiber.App = fiber.New(fiber.Config{BodyLimit: 32 * 1024 * 1024})
 		allowedOrigins []string
 	)
 
@@ -34,7 +34,10 @@ func Init(log *golog.Logger) (err error) {
 		AllowMethods: []string{fiber.MethodGet, fiber.MethodPost, fiber.MethodOptions},
 		AllowHeaders: []string{fiber.HeaderAuthorization, fiber.HeaderContentType},
 	}))
-	api.Init(app, log)
+
+	if err = api.Init(app, log); err != nil {
+		return
+	}
 
 	log.Infof("Starting the web server on %s\n", config.Conf.WebServer.BindAddress)
 

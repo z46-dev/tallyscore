@@ -199,10 +199,55 @@ func InitAndValidateChecksConfig() (err error) {
 		var kinds int
 		if inject.Quiz != nil {
 			kinds++
+			if len(inject.Quiz.Questions) == 0 {
+				allErrs = append(allErrs, errors.New("inject "+injectID+" quiz has no questions"))
+			}
+
+			if inject.Quiz.TimeLimitSeconds < 0 {
+				allErrs = append(allErrs, errors.New("inject "+injectID+" quiz has invalid time_limit_seconds"))
+			}
+
+			for questionIndex, question := range inject.Quiz.Questions {
+				var questionKinds int
+				if question.MultipleChoice != nil {
+					questionKinds++
+				}
+
+				if question.MultipleSelect != nil {
+					questionKinds++
+				}
+
+				if question.TextInput != nil {
+					questionKinds++
+				}
+
+				if question.Matching != nil {
+					questionKinds++
+				}
+
+				if question.Ordering != nil {
+					questionKinds++
+				}
+
+				if question.TrueFalse != nil {
+					questionKinds++
+				}
+
+				if question.NumberInput != nil {
+					questionKinds++
+				}
+
+				if questionKinds != 1 {
+					allErrs = append(allErrs, fmt.Errorf("inject %s quiz question %d must define exactly one question type", injectID, questionIndex))
+				}
+			}
 		}
 
 		if inject.DocumentUpload != nil {
 			kinds++
+			if inject.DocumentUpload.MaxFileSizeBytes <= 0 || len(inject.DocumentUpload.AllowedFileTypes) == 0 {
+				allErrs = append(allErrs, errors.New("inject "+injectID+" document_upload needs allowed_file_types and positive max_file_size_bytes"))
+			}
 		}
 
 		if inject.ExternalGrading != nil {
@@ -211,6 +256,34 @@ func InitAndValidateChecksConfig() (err error) {
 
 		if kinds != 1 {
 			allErrs = append(allErrs, errors.New("inject "+injectID+" must define exactly one inject type"))
+		}
+	}
+
+	for username, user := range Conf.Users {
+		if user == nil {
+			allErrs = append(allErrs, errors.New("user "+username+" has null configuration"))
+			continue
+		}
+
+		if username == "" {
+			allErrs = append(allErrs, errors.New("user username cannot be empty"))
+		}
+
+		user.Username = username
+		if user.Password == "" {
+			allErrs = append(allErrs, errors.New("user "+username+" has an empty password"))
+		}
+
+		var selectedUserTeams map[string]bool = make(map[string]bool)
+		for _, teamID := range user.Teams {
+			if selectedUserTeams[teamID] {
+				allErrs = append(allErrs, errors.New("user "+username+" selects team "+teamID+" more than once"))
+			}
+
+			selectedUserTeams[teamID] = true
+			if Conf.Teams[teamID] == nil {
+				allErrs = append(allErrs, errors.New("user "+username+" references unknown team "+teamID))
+			}
 		}
 	}
 

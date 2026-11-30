@@ -183,6 +183,14 @@ type (
 		Data        map[string]any `json:"data,omitempty"`
 	}
 
+	UserConfig struct {
+		Username string   `json:"-"`
+		FullName string   `json:"full_name"`
+		Password string   `json:"password"`
+		Grader   bool     `json:"grader"`
+		Teams    []string `json:"teams"`
+	}
+
 	Config struct {
 		WebServer struct {
 			BindAddress    string `json:"bind_address" default:"[::]:8443" validate:"required"`
@@ -196,6 +204,7 @@ type (
 		Checks  ChecksConfig             `json:"checks"`
 		Injects map[string]*InjectConfig `json:"injects,omitempty"`
 		Teams   map[string]*TeamConfig   `json:"teams"`
+		Users   map[string]*UserConfig   `json:"users,omitempty"`
 	}
 )
 

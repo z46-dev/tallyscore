@@ -1,7 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
 
 	"github.com/alexflint/go-arg"
 	"github.com/z46-dev/golog"
@@ -9,6 +14,7 @@ import (
 	"github.com/z46-dev/tallyscore/engine/config"
 	"github.com/z46-dev/tallyscore/engine/db"
 	"github.com/z46-dev/tallyscore/engine/scheduler"
+	"golang.org/x/term"
 )
 
 type (
@@ -56,6 +62,7 @@ type (
 	}
 
 	usersCommand struct {
+		ConfigFile     string              `arg:"-c,--config" help:"Path to config.json (default: ./config.json)" default:"./config.json"`
 		Add            *addUserCommand     `arg:"subcommand:add"`
 		Remove         *removeUserCommand  `arg:"subcommand:remove"`
 		Reset          *resetUserCommand   `arg:"subcommand:reset"`
@@ -111,6 +118,10 @@ func listen(args arguments, log *golog.Logger) {
 		log.Panicf("Failed to synchronize teams: %v", err)
 	}
 
+	if err = db.SyncUsers(); err != nil {
+		log.Panicf("Failed to synchronize users: %v", err)
+	}
+
 	if err = db.SyncInjects(); err != nil {
 		log.Panicf("Failed to synchronize injects: %v", err)
 	}
@@ -125,5 +136,154 @@ func listen(args arguments, log *golog.Logger) {
 }
 
 func userCommand(args arguments, log *golog.Logger) {
-	// no op (yet)
+	var err error
+	if err = config.Init(args.Users.ConfigFile); err != nil {
+		log.Panicf("Failed to load configuration: %v", err)
+	}
+
+	if err = db.Init(); err != nil {
+		log.Panicf("Failed to initialize database: %v", err)
+	}
+
+	if err = db.SyncTeams(); err != nil {
+		log.Panicf("Failed to synchronize teams: %v", err)
+	}
+
+	if err = db.SyncUsers(); err != nil {
+		log.Panicf("Failed to synchronize users: %v", err)
+	}
+
+	var users *usersCommand = args.Users
+	switch {
+	case users.Add != nil:
+		var password string = users.Add.Password
+		if password == "" {
+			if users.NonInteractive {
+				log.Panicf("A password is required with --non-interactive")
+			}
+
+			if password, err = promptPassword("New password: "); err != nil {
+				log.Panicf("Could not read password: %v", err)
+			}
+		}
+
+		if err = db.AddUser(users.Add.Username, users.Add.FullName, password); err != nil {
+			log.Panicf("Could not add user: %v", err)
+		}
+	case users.Remove != nil:
+		if !users.NonInteractive {
+			var confirmed bool
+			if confirmed, err = confirm("Remove user " + users.Remove.Username + "? [y/N] "); err != nil {
+				log.Panicf("Could not read confirmation: %v", err)
+			} else if !confirmed {
+				return
+			}
+		}
+
+		if err = db.RemoveUser(users.Remove.Username); err != nil {
+			log.Panicf("Could not remove user: %v", err)
+		}
+	case users.Reset != nil:
+		var password string = users.Reset.Password
+		if password == "" {
+			if users.NonInteractive {
+				log.Panicf("A password is required with --non-interactive")
+			}
+
+			if password, err = promptPassword("New password: "); err != nil {
+				log.Panicf("Could not read password: %v", err)
+			}
+		}
+
+		if err = db.ResetUserPassword(users.Reset.Username, password); err != nil {
+			log.Panicf("Could not reset password: %v", err)
+		}
+	case users.List != nil:
+		var records []*db.User
+		if records, err = db.Users.SelectAll(); err != nil {
+			log.Panicf("Could not list users: %v", err)
+		}
+
+		var output []userSummary = make([]userSummary, 0, len(records))
+		for _, user := range records {
+			if user.Disabled {
+				continue
+			}
+
+			var teams []string
+			if err = json.Unmarshal([]byte(user.Teams), &teams); err != nil {
+				log.Panicf("Could not read user teams: %v", err)
+			}
+
+			output = append(output, userSummary{Username: user.Username, FullName: user.FullName, Grader: user.Grader, Teams: teams})
+		}
+
+		if users.List.Json {
+			var encoded []byte
+			if encoded, err = json.MarshalIndent(output, "", "  "); err != nil {
+				log.Panicf("Could not encode users: %v", err)
+			}
+
+			fmt.Println(string(encoded))
+		} else {
+			for _, user := range output {
+				fmt.Printf("%-20s %-30s grader=%t teams=%v\n", user.Username, user.FullName, user.Grader, user.Teams)
+			}
+		}
+	case users.Team != nil && users.Team.Add != nil:
+		if err = db.SetUserTeam(users.Team.Add.Username, users.Team.Add.Team, true); err != nil {
+			log.Panicf("Could not add user to team: %v", err)
+		}
+	case users.Team != nil && users.Team.Remove != nil:
+		if err = db.SetUserTeam(users.Team.Remove.Username, users.Team.Remove.Team, false); err != nil {
+			log.Panicf("Could not remove user from team: %v", err)
+		}
+	case users.Grader != nil:
+		if err = db.SetUserGrader(users.Grader.Username, users.Grader.Grader); err != nil {
+			log.Panicf("Could not update grader status: %v", err)
+		}
+	default:
+		log.Panicf("No user command provided. Use --help for usage information.\n")
+	}
+}
+
+func confirm(prompt string) (confirmed bool, err error) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		err = fmt.Errorf("confirmation requires a terminal; use --non-interactive to skip it")
+		return
+	}
+
+	fmt.Print(prompt)
+	var answer string
+	if answer, err = bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
+		return
+	}
+
+	confirmed = strings.EqualFold(strings.TrimSpace(answer), "y") || strings.EqualFold(strings.TrimSpace(answer), "yes")
+	return
+}
+
+type userSummary struct {
+	Username string   `json:"username"`
+	FullName string   `json:"full_name"`
+	Grader   bool     `json:"grader"`
+	Teams    []string `json:"teams"`
+}
+
+// promptPassword reads a password without echoing it when attached to a terminal.
+func promptPassword(prompt string) (password string, err error) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		err = fmt.Errorf("password cannot be prompted from non-terminal input")
+		return
+	}
+
+	fmt.Print(prompt)
+	var raw []byte
+	if raw, err = term.ReadPassword(int(os.Stdin.Fd())); err != nil {
+		return
+	}
+
+	fmt.Println()
+	password = string(raw)
+	return
 }
