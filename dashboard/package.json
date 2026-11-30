@@ -15,6 +15,7 @@
         "@base-ui/react": "^1.9.0",
         "@file-viewer/react": "^3.3.7",
         "@file-viewer/renderer-pdf": "^3.3.7",
+        "@file-viewer/renderer-text": "^3.3.7",
         "@file-viewer/renderer-word": "^3.3.7",
         "@fontsource-variable/fira-code": "^5.3.0",
         "@fontsource-variable/geist": "^5.3.0",
