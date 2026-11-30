@@ -37,6 +37,6 @@ func Get(ctx fiber.Ctx) (err error) {
 		return
 	}
 
-	err = ctx.SendFile(inject.Instructions.DocumentFile)
+	err = teaminjects.SendLocalFile(ctx, inject.Instructions.DocumentFile)
 	return
 }

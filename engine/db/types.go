@@ -15,10 +15,10 @@ type (
 	}
 
 	Team struct {
-		ID          string  `gosqlite:"id,primary,unique"`
-		Name        string  `gosqlite:"name,unique"`
-		Description string  `gosqlite:"description"`
-		Score       float64 `gosqlite:"score"`
+		ID          string  `gosqlite:"id,primary,unique" json:"id"`
+		Name        string  `gosqlite:"name,unique" json:"name"`
+		Description string  `gosqlite:"description" json:"description"`
+		Score       float64 `gosqlite:"score" json:"score"`
 	}
 
 	Inject struct {

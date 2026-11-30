@@ -28,7 +28,7 @@ func Init(log *golog.Logger) (err error) {
 		allowedOrigins = []string{"http://localhost:5500", "http://127.0.0.1:5500", "http://[::1]:5500"}
 	}
 
-	app.Use(securityHeaders)
+	app.Use(securityHeaders(allowedOrigins))
 	app.Use(cors.New(cors.Config{
 		AllowOrigins: allowedOrigins,
 		AllowMethods: []string{fiber.MethodGet, fiber.MethodPost, fiber.MethodOptions},
@@ -62,10 +62,14 @@ func Init(log *golog.Logger) (err error) {
 }
 
 // securityHeaders adds response headers that constrain browser behavior.
-func securityHeaders(c fiber.Ctx) (err error) {
-	c.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
-	c.Set("X-Content-Type-Options", "nosniff")
-	c.Set("Referrer-Policy", "same-origin")
-	err = c.Next()
-	return
+func securityHeaders(allowedOrigins []string) fiber.Handler {
+	var connectSources []string = append([]string{"'self'"}, allowedOrigins...)
+	var connectSrc string = strings.Join(connectSources, " ")
+	return func(c fiber.Ctx) (err error) {
+		c.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src "+connectSrc+"; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
+		c.Set("X-Content-Type-Options", "nosniff")
+		c.Set("Referrer-Policy", "same-origin")
+		err = c.Next()
+		return
+	}
 }

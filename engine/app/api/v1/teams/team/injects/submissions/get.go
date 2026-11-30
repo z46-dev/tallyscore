@@ -95,6 +95,6 @@ func File(ctx fiber.Ctx) (err error) {
 		return
 	}
 
-	err = ctx.SendFile(submission.FilePath)
+	err = teaminjects.SendLocalFile(ctx, submission.FilePath)
 	return
 }

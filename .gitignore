@@ -35,6 +35,8 @@ go.work.sum
 
 node_modules/
 dist/
+dashboard/src/public/vendor/
+dashboard/src/public/flyfish-viewer-assets.json
 scratch_work/
 config.json
 !engine/example/config.json
