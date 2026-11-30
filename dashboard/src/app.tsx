@@ -25,6 +25,7 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 
 const STORAGE = { url: "tallyscore.apiUrl", token: "tallyscore.token", user: "tallyscore.user", theme: "tallyscore.theme" }
+const SCOREBOARD_REFRESH_MS = 15_000
 type Session = { url: string; token: string; user: User }
 type MainView = "dashboard" | "scoreboards" | "injects"
 type ScoreboardFocus = { kind: "history"; teamId: string } | { kind: "teams" }
@@ -188,10 +189,17 @@ function App() {
   useEffect(() => {
     if (!api || !teams.length) { setAllTeamChecks({}); return }
     let canceled = false
-    Promise.all(teams.map(async team => [team.id, await fetchTeamChecks(api, team.id)] as const))
-      .then(rows => { if (!canceled) setAllTeamChecks(Object.fromEntries(rows)) })
-      .catch(e => { if (!canceled) { setAllTeamChecks({}); setError(e instanceof Error ? e.message : "Could not load team scoreboards") } })
-    return () => { canceled = true }
+    const refreshTeamChecks = async () => {
+      try {
+        const rows = await Promise.all(teams.map(async team => [team.id, await fetchTeamChecks(api, team.id)] as const))
+        if (!canceled) setAllTeamChecks(Object.fromEntries(rows))
+      } catch (e) {
+        if (!canceled) setError(e instanceof Error ? e.message : "Could not load team scoreboards")
+      }
+    }
+    void refreshTeamChecks()
+    const interval = window.setInterval(() => void refreshTeamChecks(), SCOREBOARD_REFRESH_MS)
+    return () => { canceled = true; window.clearInterval(interval) }
   }, [api, teams])
 
   useEffect(() => {
@@ -201,13 +209,19 @@ function App() {
       return
     }
     let canceled = false
-    Promise.all([fetchTeamChecks(api, activeTeam), fetchCheckHistory(api, activeTeam, duration)])
-      .then(([teamChecks, history]) => {
+    const refreshTeamHistory = async () => {
+      try {
+        const [teamChecks, history] = await Promise.all([fetchTeamChecks(api, activeTeam), fetchCheckHistory(api, activeTeam, duration)])
         if (canceled) return
         setChecks(teamChecks)
         setEvents(history)
-      }).catch(e => { if (!canceled) setError(e instanceof Error ? e.message : "Could not load team data") })
-    return () => { canceled = true }
+      } catch (e) {
+        if (!canceled) setError(e instanceof Error ? e.message : "Could not load team data")
+      }
+    }
+    void refreshTeamHistory()
+    const interval = window.setInterval(() => void refreshTeamHistory(), SCOREBOARD_REFRESH_MS)
+    return () => { canceled = true; window.clearInterval(interval) }
   }, [api, activeTeam, duration, session?.user.username, teamScoped])
 
   useEffect(() => {
@@ -240,15 +254,22 @@ function App() {
     }
     let canceled = false
     setFocusedLoading(true)
-    Promise.all([
-      fetchTeamChecks(api, scoreboardFocus.teamId),
-      fetchCheckHistory(api, scoreboardFocus.teamId, duration)
-    ]).then(([loadedChecks, loadedEvents]) => {
-      if (!canceled) { setFocusedChecks(loadedChecks); setFocusedEvents(loadedEvents) }
-    }).catch(e => {
-      if (!canceled) setError(e instanceof Error ? e.message : "Could not load scoreboard")
-    }).finally(() => { if (!canceled) setFocusedLoading(false) })
-    return () => { canceled = true }
+    const refreshFocusedHistory = async () => {
+      try {
+        const [loadedChecks, loadedEvents] = await Promise.all([
+          fetchTeamChecks(api, scoreboardFocus.teamId),
+          fetchCheckHistory(api, scoreboardFocus.teamId, duration)
+        ])
+        if (!canceled) { setFocusedChecks(loadedChecks); setFocusedEvents(loadedEvents) }
+      } catch (e) {
+        if (!canceled) setError(e instanceof Error ? e.message : "Could not load scoreboard")
+      } finally {
+        if (!canceled) setFocusedLoading(false)
+      }
+    }
+    void refreshFocusedHistory()
+    const interval = window.setInterval(() => void refreshFocusedHistory(), SCOREBOARD_REFRESH_MS)
+    return () => { canceled = true; window.clearInterval(interval) }
   }, [api, mainView, scoreboardFocus, duration])
 
   const connect = async (withLogin: boolean) => {
@@ -412,7 +433,17 @@ function ScoreboardsView({ teams, focus, checks, events, allTeamChecks, duration
 }
 
 function ScoreboardGrid({ checks, events, teams, allTeamChecks, mode, duration, compact, loading }: { checks: ScoreCheck[]; events: CheckEvent[]; teams: Team[]; allTeamChecks: Record<string, ScoreCheck[]>; mode: "history" | "teams"; duration: string; compact: boolean; loading: boolean }) {
-  const buckets = useMemo(() => { const span = durationMilliseconds(duration); const end = Date.now(); const start = end - span; return Array.from({ length: compact ? 6 : 12 }, (_, index) => new Date(start + span * (index + 1) / (compact ? 6 : 12))) }, [duration, compact])
+  const [now, setNow] = useState(Date.now)
+  const gridViewport = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (mode !== "history") return
+    const interval = window.setInterval(() => setNow(Date.now()), SCOREBOARD_REFRESH_MS)
+    return () => window.clearInterval(interval)
+  }, [mode])
+  const buckets = useMemo(() => { const span = durationMilliseconds(duration); const start = now - span; return Array.from({ length: compact ? 6 : 12 }, (_, index) => new Date(start + span * (index + 1) / (compact ? 6 : 12))) }, [duration, compact, now])
+  useEffect(() => {
+    if (mode === "history" && gridViewport.current) gridViewport.current.scrollLeft = gridViewport.current.scrollWidth
+  }, [mode, events, buckets])
   const historyRows = checks.map(check => ({ id: check.id, name: check.name, cells: buckets.map(bucket => events.filter(event => event.check_id === check.id && new Date(event.timestamp) <= bucket).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0] ?? null) }))
   const keys = new Map<string, string>()
   const byTeam = new Map<string, Map<string, ScoreCheck>>()
@@ -420,7 +451,7 @@ function ScoreboardGrid({ checks, events, teams, allTeamChecks, mode, duration, 
   const rows = mode === "history" ? historyRows : [...keys].map(([id, name]) => ({ id, name, cells: teams.map(team => byTeam.get(team.id)?.get(id)?.latest_result ?? null) }))
   if (loading) return <Skeleton className={compact ? "h-24 w-full" : "h-56 w-full"} />
   if (!rows.length) return <p className="py-5 text-sm text-muted-foreground">No check data available.</p>
-  return <div className={`overflow-auto border ${compact ? "max-h-40" : "max-h-[calc(100dvh-190px)]"}`}><table className="w-full border-collapse text-left text-xs"><thead className="sticky top-0 z-10 bg-muted"><tr><th className={`sticky left-0 z-20 border-b border-r bg-muted px-2 text-left ${compact ? "min-w-32 py-1" : "min-w-52 py-2"}`}>Check</th>{(mode === "history" ? buckets : teams).map(column => <th key={mode === "history" ? (column as Date).toISOString() : (column as Team).id} className="border-b border-r px-1 text-center font-medium">{mode === "history" ? historyColumnLabel(column as Date) : (column as Team).name || (column as Team).id}</th>)}</tr></thead><tbody>{rows.map(row => <tr key={row.id}><th className={`sticky left-0 z-[1] border-b border-r bg-background px-2 text-left font-medium ${compact ? "py-1" : "py-2"}`}>{row.name || row.id.split("/").at(-1)}</th>{row.cells.map((cell, index) => <td key={`${row.id}-${index}`} className="border-b border-r p-0"><ScoreCell state={cell?.state ?? null} title={`${row.name} ? ${cell?.state ?? "No data"}`} compact={compact} /></td>)}</tr>)}</tbody></table></div>
+  return <div ref={gridViewport} tabIndex={0} aria-label={mode === "history" ? "Historical check scoreboard" : "Current team check scoreboard"} className={`overflow-auto border ${compact ? "max-h-40" : "max-h-[calc(100dvh-190px)]"}`}><table className="w-full border-collapse text-left text-xs"><thead className="sticky top-0 z-10 bg-muted"><tr><th className={`sticky left-0 z-20 border-b border-r bg-muted px-2 text-left ${compact ? "min-w-32 py-1" : "min-w-52 py-2"}`}>Check</th>{(mode === "history" ? buckets : teams).map(column => <th key={mode === "history" ? (column as Date).toISOString() : (column as Team).id} className="border-b border-r px-1 text-center font-medium">{mode === "history" ? historyColumnLabel(column as Date) : (column as Team).name || (column as Team).id}</th>)}</tr></thead><tbody>{rows.map(row => <tr key={row.id}><th className={`sticky left-0 z-[1] border-b border-r bg-background px-2 text-left font-medium ${compact ? "py-1" : "py-2"}`}>{row.name || row.id.split("/").at(-1)}</th>{row.cells.map((cell, index) => <td key={`${row.id}-${index}`} className="border-b border-r p-0"><ScoreCell state={cell?.state ?? null} title={`${row.name} · ${cell?.state ?? "No data"}`} compact={compact} /></td>)}</tr>)}</tbody></table></div>
 }
 
 function ScoreCell({ state, title, compact = false }: { state: string | null; title: string; compact?: boolean }) {
