@@ -76,6 +76,9 @@ jobs:
     name: Assemble release ZIP
     needs: [engine, frontend]
     runs-on: ubuntu-latest
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -90,22 +93,41 @@ jobs:
       - name: Assemble Tallyscore package
         shell: bash
         run: |
-          release_root="$RUNNER_TEMP/release/tallyscore"
+          release_root="$RUNNER_TEMP/release/tallyscore-release"
           mkdir -p "$release_root/frontend" "$release_root/engine"
           cp -a "$RUNNER_TEMP/release/frontend/." "$release_root/frontend/"
           cp "$RUNNER_TEMP/release/engine"/tallyscore-* "$release_root/engine/"
           find "$release_root/engine" -type f ! -name '*.exe' -exec chmod 755 {} +
           cp deploy/nginx.conf deploy/apache.conf deploy/netlify.toml "$release_root/frontend/"
-          cp deploy/RELEASE-README.txt "$release_root/README.txt"
-          cd "$RUNNER_TEMP/release"
-          zip -qr "$GITHUB_WORKSPACE/tallyscore.zip" tallyscore
+          cp deploy/RELEASE-README.txt "$release_root/README.md"
+          cd "$release_root"
+          zip -qr "$GITHUB_WORKSPACE/tallyscore-release.zip" .
       - uses: actions/upload-artifact@v4
         with:
           name: tallyscore-release
-          path: tallyscore.zip
+          path: ${{ runner.temp }}/release/tallyscore-release/
           if-no-files-found: error
-      - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+      - name: Move main preview tag
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git tag --force main "$GITHUB_SHA"
+          git push origin refs/tags/main --force
+      - name: Publish main prerelease
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v3
         with:
-          files: tallyscore.zip
+          tag_name: main
+          target_commitish: ${{ github.sha }}
+          name: Tallyscore main preview
+          body: Rolling prerelease generated from the latest successful build on main.
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          files: tallyscore-release.zip
+      - name: Publish version release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: tallyscore-release.zip
