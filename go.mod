@@ -4,9 +4,9 @@ go 1.27.0
 
 require (
 	github.com/alexflint/go-arg v1.6.1
-	github.com/gofiber/contrib/v3/jwt v1.2.12
+	github.com/gofiber/contrib/v3/jwt v1.2.13
 	github.com/gofiber/fiber/v3 v3.7.0
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/z46-dev/goconf v0.0.1
 	github.com/z46-dev/golog v0.0.0-20261028182751-f884b5e83d72
@@ -25,8 +25,8 @@ require (
 	github.com/go-playground/locales v0.14.2 // indirect
 	github.com/go-playground/universal-translator v0.18.2 // indirect
 	github.com/go-playground/validator/v10 v10.30.6 // indirect
-	github.com/gofiber/schema v1.10.2 // indirect
-	github.com/gofiber/utils/v2 v2.6.5 // indirect
+	github.com/gofiber/schema v1.11.1 // indirect
+	github.com/gofiber/utils/v2 v2.6.6 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/leodido/go-urn v1.5.0 // indirect
@@ -38,7 +38,7 @@ require (
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/tinylib/msgp v1.6.5 // indirect
 	github.com/valyala/bytebufferpool v1.0.0 // indirect
-	github.com/valyala/fasthttp v1.80.0 // indirect
+	github.com/valyala/fasthttp v1.81.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
